@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecommerce.mapper.UserMapper">
+
+    <insert id="insertUser" parameterType="com.ecommerce.entity.User" useGeneratedKeys="true" keyProperty="uid">
+        INSERT INTO t_user (uname, upass, phone, email, photo, sex, create_time, yl1, yl2, yl3, yl4)
+        VALUES (#{uname}, #{upass}, #{phone}, #{email}, #{photo}, #{sex}, #{createTime}, #{yl1}, #{yl2}, #{yl3}, #{yl4})
+    </insert>
+
+    <select id="selectByUname" resultType="com.ecommerce.entity.User">
+        SELECT * FROM t_user WHERE uname = #{uname}
+    </select>
+
+    <select id="selectByUnameAndPass" resultType="com.ecommerce.entity.User">
+        SELECT * FROM t_user WHERE uname = #{uname} AND upass = #{upass}
+    </select>
+
+    <select id="countByUname" resultType="int">
+        SELECT COUNT(*) FROM t_user WHERE uname = #{uname}
+    </select>
+
+    <select id="countByEmail" resultType="int">
+        SELECT COUNT(*) FROM t_user WHERE email = #{email}
+    </select>
+
+    <select id="countByPhone" resultType="int">
+        SELECT COUNT(*) FROM t_user WHERE phone = #{phone}
+    </select>
+
+</mapper>
