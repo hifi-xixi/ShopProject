@@ -1,3 +1,8 @@
+jwt:
+  secret: ${JWT_SECRET:}
+  expire: 900000
+
+
 server:
   port: 8081
 
@@ -43,4 +48,7 @@ mybatis-plus:
 qiniu:
   ak: ${QINIU_ACCESS_KEY:}
   sk: ${QINIU_SECRET_KEY:}
-  bucket: ecommerceshop
+  bucket: ecommerce457
+
+service:
+  internal-token: ${SERVICE_INTERNAL_TOKEN:}

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecommerce.mapper.CouponMapper">
+
+    <!--
+      原子扣减可发库存：领取一张，send_count + 1。
+      关键在 WHERE 条件：total = -1(无限) 或 send_count 小于 total(还有库存)。
+      MySQL 的 UPDATE 是行级原子操作，即使没有分布式锁，也能防止超发——
+      两个并发请求同时进来，只会有一行 affected 大于 0。
+    -->
+    <update id="incrSendCount">
+        UPDATE t_coupon
+        SET send_count = send_count + 1,
+            update_time = NOW()
+        WHERE cid = #{cid}
+          AND (total = -1 OR send_count &lt; total)
+    </update>
+
+</mapper>
