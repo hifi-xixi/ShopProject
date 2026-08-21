@@ -23,6 +23,9 @@ public class CouponVo {
     /** 优惠券图片 */
     private String couponPhoto;
 
+    /** 领取方式：1 自动发放(登录奖励券) 2 手动获取 */
+    private Integer grantType;
+
     /** 优惠类型：1 无门槛 2 满减 3 折扣 */
     private Integer couponType;
 
@@ -52,4 +55,18 @@ public class CouponVo {
 
     /** 状态：1 上架 2 下架 */
     private Integer status;
+
+    // ===== 以下字段仅登录时由后端根据当前用户计算 =====
+
+    /** 当前用户是否已领取（已领取则按钮置灰） */
+    private Boolean claimed;
+
+    /** 当前用户是否满足领取条件（满足才可点领取） */
+    private Boolean claimable;
+
+    /** 领取条件：连续登录所需天数（仅登录奖励券） */
+    private Integer needLoginDays;
+
+    /** 当前用户已连续登录天数（仅登录奖励券，未登录为 null） */
+    private Integer loginStreak;
 }

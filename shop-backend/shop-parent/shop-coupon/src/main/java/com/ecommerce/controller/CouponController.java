@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.*;
  *        POST /api/shop/coupon/add            添加优惠券（入参 DTO + @Valid）
  *        GET  /api/shop/coupon/my             我的优惠券
  *        POST /api/shop/coupon/claim/{cid}    领取
- * 内部接口（只允许 shop-user 通过 Feign 调用，需带 X-Internal-Token）：
+ * 内部接口（原 shop-user 通过 Feign 调用；已改为 RabbitMQ 消息驱动，这里保留做手工/调试触发，需带 X-Internal-Token）：
  *        POST /api/shop/coupon/grant/newUser       注册发新人券
  *        POST /api/shop/coupon/grant/loginReward   登录发奖励
  * </pre>
@@ -73,12 +73,14 @@ public class CouponController {
     }
 
     /**
-     * 优惠券中心：可领取的券（免登录浏览）
+     * 优惠券中心：可领取的券（免登录浏览）。
+     * 已登录时网关注入 userId 头，第一页会追加"连续登录奖励券"并带条件领取状态。
      */
     @GetMapping("/center")
-    public R<IPage<CouponVo>> center(@RequestParam(defaultValue = "1") int page,
+    public R<IPage<CouponVo>> center(@RequestHeader(value = "userId", required = false) Long uid,
+                                     @RequestParam(defaultValue = "1") int page,
                                      @RequestParam(defaultValue = "10") int size) {
-        return R.success(couponService.center(page, size));
+        return R.success(couponService.center(page, size, uid));
     }
 
     /**

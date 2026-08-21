@@ -27,6 +27,20 @@ spring:
     redis:
       host: localhost
       port: 6378
+
+  # RabbitMQ（生产消息）：docker 里跑，账号密码都是 rabbit
+  # 开启确认/回执，保证"消息一定能发到 MQ"这一环
+  rabbitmq:
+    host: localhost
+    port: 5672
+    virtual-host: /
+    username: ${RABBITMQ_USERNAME:}
+    password: ${RABBITMQ_PASSWORD:}
+    publisher-confirm-type: correlated   # 交换机收到消息后回 ack/nack 确认（correlated 携带消息id）
+    publisher-returns: true              # 队列级别：没找到可投递队列时触发 return 回调
+    template:
+      mandatory: true                    # 强制开启 return 返回回调
+
   mail:
     host: smtp.163.com
     port: 465

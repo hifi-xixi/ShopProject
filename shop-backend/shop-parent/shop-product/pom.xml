@@ -17,4 +17,52 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
+    <dependencies>
+        <!-- 实体对象 -->
+        <dependency>
+            <groupId>com.ecommerce</groupId>
+            <artifactId>shop-entity</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- 公共模块（R 统一响应体等） -->
+        <dependency>
+            <groupId>com.ecommerce</groupId>
+            <artifactId>shop-common</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- hutool 工具：日期等通用能力 -->
+        <dependency>
+            <groupId>cn.hutool</groupId>
+            <artifactId>hutool-all</artifactId>
+            <version>5.8.46</version>
+        </dependency>
+
+        <!-- MyBatis-Plus 分页插件（3.5.9+ 独立成包，需要 JSqlParser） -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-jsqlparser</artifactId>
+            <version>${mybatis.puls.version}</version>
+        </dependency>
+
+        <!-- Bean Validation：@Valid / @NotBlank 参数校验 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- RabbitMQ：消费 shop-order 投递的"下单扣库存"消息 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+
+        <!-- Elasticsearch：商品全文搜索（Spring Data ES，版本由 Spring Boot BOM 统一管理，服务端建议 8.x） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-elasticsearch</artifactId>
+        </dependency>
+    </dependencies>
+
 </project>

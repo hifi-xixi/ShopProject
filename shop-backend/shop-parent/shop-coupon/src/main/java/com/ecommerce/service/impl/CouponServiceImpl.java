@@ -3,6 +3,7 @@ package com.ecommerce.service.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.date.DateUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -85,24 +87,59 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
     // ==================== 优惠券中心 ====================
 
     @Override
-    public IPage<CouponVo> center(int page, int size) {
+    public IPage<CouponVo> center(int page, int size, Long uid) {
         Date now = new Date();
         Page<Coupon> p = page(new Page<>(page, size), new LambdaQueryWrapper<Coupon>()
                 // 只展示"手动获取"且上架的券
                 .eq(Coupon::getGrantType, 2)
                 .eq(Coupon::getStatus, 1)
-                // 在有效期内：领取后N天有效的随时可领；固定时间段的要在起止之间
+                // 不过滤开始时间：未开始(valid_start 在未来)的券也要展示，让前端标"未开始"；
+                // 只排除已彻底结束(valid_end < now)的固定时间段券
                 .and(w -> w.eq(Coupon::getValidType, 2)
-                        .or(o -> o.eq(Coupon::getValidType, 1)
-                                .le(Coupon::getValidStart, now)
-                                .ge(Coupon::getValidEnd, now)))
+                        .or(o -> o.isNull(Coupon::getValidType))
+                        .or(o -> o.eq(Coupon::getValidType, 1).ge(Coupon::getValidEnd, now)))
                 .orderByDesc(Coupon::getCid));
 
         // 实体转 VO：把内部字段藏起来，补一个 remaining（剩余可领）
         List<CouponVo> vos = p.getRecords().stream().map(this::toVo).toList();
+
+        // 第一页永远把"连续登录奖励券"放在最前面（未登录也展示，只是不可领）
+        if (p.getCurrent() == 1) {
+            List<CouponVo> all = new ArrayList<>(loginRewardCoupons(uid));
+            all.addAll(vos);
+            vos = all;
+        }
+
         Page<CouponVo> result = new Page<>(p.getCurrent(), p.getSize(), p.getTotal());
         result.setRecords(vos);
         return result;
+    }
+
+    /**
+     * 连续登录奖励券（grant_type=1, grant_scene=2）：带条件展示。
+     * 连续登录满 {@link #LOGIN_REWARD_DAYS} 天才可领；已领取则置灰；未达标显示还需几天。
+     * 未登录时也展示，但 claimable=false（前端显示"登录后领取"置灰）。
+     */
+    private List<CouponVo> loginRewardCoupons(Long uid) {
+        List<Coupon> rewards = couponMapper.selectList(new LambdaQueryWrapper<Coupon>()
+                .eq(Coupon::getGrantType, 1)
+                .eq(Coupon::getGrantScene, 2)
+                .eq(Coupon::getStatus, 1));
+        if (rewards.isEmpty()) {
+            return Collections.emptyList();
+        }
+        boolean logged = uid != null;
+        int streak = logged ? streakOf(uid) : 0;
+        boolean claimed = logged && hasRewarded(uid);
+        return rewards.stream().map(c -> {
+            CouponVo vo = toVo(c);
+            vo.setGrantType(1);
+            vo.setNeedLoginDays(LOGIN_REWARD_DAYS);
+            vo.setLoginStreak(logged ? streak : null);
+            vo.setClaimed(claimed);
+            vo.setClaimable(logged && !claimed && streak >= LOGIN_REWARD_DAYS);
+            return vo;
+        }).toList();
     }
 
     /**
@@ -159,7 +196,13 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
         Coupon c = couponMapper.selectById(cid);
         if (c == null) throw new BusinessException("优惠券不存在");
         if (c.getStatus() != null && c.getStatus() == 2) throw new BusinessException("该优惠券已下架");
-        if (c.getGrantType() != null && c.getGrantType() != 2) throw new BusinessException("该优惠券不能手动领取");
+
+        // 只有"手动获取"(2) 和 "登录奖励"(1+scene=2) 允许在中心手动领取，其它自动发券不开放领取
+        boolean loginReward = c.getGrantType() != null && c.getGrantType() == 1
+                && c.getGrantScene() != null && c.getGrantScene() == 2;
+        if (c.getGrantType() != null && c.getGrantType() != 2 && !loginReward) {
+            throw new BusinessException("该优惠券不能手动领取");
+        }
 
         Date now = new Date();
         // 固定时间段的券要校验领取时间
@@ -180,6 +223,11 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
         // limit_count 按"终身限领次数"理解；由于唯一键 (uid,cid) 的限制，>1 实际也不生效，最多 1 张
         if (cnt != null && cnt >= limit) {
             throw new BusinessException("你已经领过这张券了");
+        }
+
+        // 登录奖励券额外校验：连续登录满 N 天才可领取
+        if (loginReward && streakOf(uid) < LOGIN_REWARD_DAYS) {
+            throw new BusinessException("连续登录未满" + LOGIN_REWARD_DAYS + "天，暂不能领取");
         }
 
         // 防超发①：分布式锁，同一张券的领取串行化
@@ -215,7 +263,15 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void loginReward(Long uid) {
-        // 连续登录记录存在 redis：key = login:streak:{uid}，value = "yyyy-MM-dd,连续天数"
+        // 只记录连续登录天数；奖励券改在"优惠券中心"手动领取（连续满 N 天才可领）
+        recordStreak(uid);
+    }
+
+    /**
+     * 记录本次登录的连续天数：key = login:streak:{uid}，value = "yyyy-MM-dd,连续天数"。
+     * 今天重复登录不累加；昨天登录过则 +1；否则断签归 1。
+     */
+    private void recordStreak(Long uid) {
         String key = "login:streak:" + uid;
         String val = redisTemplate.opsForValue().get(key);
         String today = LocalDate.now().toString();
@@ -226,7 +282,6 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
             String[] parts = val.split(",");
             if (parts.length == 2) {
                 if (today.equals(parts[0])) {
-                    // 今天已登录过：不重复累计；奖励若因故没发，保留原天数，后面尝试补发
                     count = parseIntSafe(parts[1]);
                 } else if (yesterday.equals(parts[0])) {
                     count = parseIntSafe(parts[1]) + 1;
@@ -234,33 +289,29 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
                 // 昨天也没登录 → 断签，count 保持 1
             }
         }
-        // 记录本次登录，30 天过期（够算连续登录即可）
+        // 30 天过期（够算连续登录即可）
         redisTemplate.opsForValue().set(key, today + "," + count, 30, TimeUnit.DAYS);
+    }
 
-        // 连续登录满 7 天 → 发奖励券；"只能触发一次"，已领过就不再发
-        if (count >= LOGIN_REWARD_DAYS && !hasRewarded(uid)) {
-            List<Coupon> list = couponMapper.selectList(new LambdaQueryWrapper<Coupon>()
-                    .eq(Coupon::getGrantType, 1)
-                    .eq(Coupon::getGrantScene, 2)
-                    .eq(Coupon::getStatus, 1));
-            for (Coupon c : list) {
-                grant(uid, c);
+    /**
+     * 读取当前用户连续登录天数（redis），没有记录返回 0
+     */
+    private int streakOf(Long uid) {
+        String key = "login:streak:" + uid;
+        String val = redisTemplate.opsForValue().get(key);
+        if (val != null) {
+            String[] parts = val.split(",");
+            if (parts.length == 2) {
+                return parseIntSafe(parts[1]);
             }
         }
+        return 0;
     }
 
     @Override
     public LoginRewardStatusVo loginRewardStatus(Long uid) {
         // 当前连续天数从 redis 读
-        String key = "login:streak:" + uid;
-        String val = redisTemplate.opsForValue().get(key);
-        int streak = 0;
-        if (val != null) {
-            String[] parts = val.split(",");
-            if (parts.length == 2) {
-                streak = parseIntSafe(parts[1]);
-            }
-        }
+        int streak = streakOf(uid);
 
         // 奖励券名称（取当前上架的第一张）
         List<Coupon> rewards = couponMapper.selectList(new LambdaQueryWrapper<Coupon>()
@@ -296,6 +347,24 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
                 .eq(UserCoupon::getUid, uid)
                 .in(UserCoupon::getCid, cids));
         return cnt != null && cnt > 0;
+    }
+
+    // ==================== 还原优惠券（订单取消/超时关单） ====================
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void restoreCoupon(Long userCouponId) {
+        int rows = userCouponMapper.update(null, new LambdaUpdateWrapper<UserCoupon>()
+                .eq(UserCoupon::getId, userCouponId)
+                .eq(UserCoupon::getUseStatus, 2)
+                .set(UserCoupon::getUseStatus, 1)
+                .set(UserCoupon::getOrderId, null)
+                .set(UserCoupon::getUpdateTime, new Date()));
+        if (rows == 0) {
+            log.warn("优惠券未在使用中，无需还原 userCouponId=" + userCouponId);
+        } else {
+            log.debug("优惠券已还原为未使用 userCouponId=" + userCouponId);
+        }
     }
 
     /**

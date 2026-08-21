@@ -17,4 +17,53 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
+    <dependencies>
+        <!-- 实体对象（Order / OrderItem / Product / ProductStock / Address） -->
+        <dependency>
+            <groupId>com.ecommerce</groupId>
+            <artifactId>shop-entity</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- 公共模块（R 统一响应体等） -->
+        <dependency>
+            <groupId>com.ecommerce</groupId>
+            <artifactId>shop-common</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- hutool 工具：雪花订单号、JSON 等 -->
+        <dependency>
+            <groupId>cn.hutool</groupId>
+            <artifactId>hutool-all</artifactId>
+            <version>5.8.46</version>
+        </dependency>
+
+        <!-- MyBatis-Plus 分页插件（与其它服务保持一致；订单接口暂无分页，加了不碍事） -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-jsqlparser</artifactId>
+            <version>${mybatis.puls.version}</version>
+        </dependency>
+
+        <!-- Bean Validation：@Valid / @NotBlank 参数校验 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- RabbitMQ：下单后把"扣库存"消息投递给 shop-product 消费 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+
+        <!-- 支付宝开放平台 SDK：沙箱/生产共用，网关地址、密钥全走配置（私钥用环境变量注入） -->
+        <dependency>
+            <groupId>com.alipay.sdk</groupId>
+            <artifactId>alipay-sdk-java</artifactId>
+            <version>4.40.272.ALL</version>
+        </dependency>
+    </dependencies>
+
 </project>

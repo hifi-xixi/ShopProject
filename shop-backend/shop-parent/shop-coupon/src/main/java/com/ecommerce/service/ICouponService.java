@@ -22,9 +22,10 @@ public interface ICouponService extends IService<Coupon> {
     void add(CreateCouponDto dto);
 
     /**
-     * 优惠券中心：可领取的券（手动获取 + 上架 + 在有效期内），分页，返回 VO
+     * 优惠券中心：可领取的券（手动获取 + 上架 + 在有效期内），分页，返回 VO。
+     * 登录时(uid != null)会在第一页追加"连续登录奖励券"，带条件领取状态。
      */
-    IPage<CouponVo> center(int page, int size);
+    IPage<CouponVo> center(int page, int size, Long uid);
 
     /**
      * 我的优惠券：当前用户领到的券（含模板信息），分页
@@ -50,4 +51,10 @@ public interface ICouponService extends IService<Coupon> {
      * 连续登录活动状态（前端首页横幅用）：当前天数 / 是否已领奖 / 还差几天
      */
     LoginRewardStatusVo loginRewardStatus(Long uid);
+
+    /**
+     * 还原优惠券（订单取消/超时关单后）：把 t_user_coupon 置回"未使用"。
+     * 幂等：只有 use_status=2（使用中）的券才会被还原。
+     */
+    void restoreCoupon(Long userCouponId);
 }

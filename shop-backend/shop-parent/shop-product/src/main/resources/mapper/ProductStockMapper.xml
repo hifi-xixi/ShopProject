@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecommerce.mapper.ProductStockMapper">
+
+    <!--
+      原子扣减库存（下单预留）。
+      关键在 WHERE 条件：stock >= num 才允许扣，MySQL 的 UPDATE 是行级原子操作，
+      两个并发请求同时扣，只有一个 affected 大于 0，防止超卖。
+    -->
+    <update id="decStock">
+        UPDATE t_product_stock
+        SET stock = stock - #{num},
+            update_time = NOW()
+        WHERE psid = #{psid}
+          AND stock &gt;= #{num}
+    </update>
+
+    <!--
+      回补库存（订单取消/超时关单后）：无条件加回，幂等由上层 restock_status 标记控制。
+    -->
+    <update id="incStock">
+        UPDATE t_product_stock
+        SET stock = stock + #{num},
+            update_time = NOW()
+        WHERE psid = #{psid}
+    </update>
+
+</mapper>

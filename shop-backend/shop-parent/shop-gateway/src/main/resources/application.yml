@@ -33,6 +33,41 @@ spring:
           filters:
             - StripPrefix=1
 
+        - id: shop-product
+          uri: lb://shop-product
+          predicates:
+            - Path=/api/shop/product/**
+          filters:
+            - StripPrefix=1
+
+        - id: shop-category
+          uri: lb://shop-product
+          predicates:
+            - Path=/api/shop/category/**
+          filters:
+            - StripPrefix=1
+
+        - id: shop-car
+          uri: lb://shop-product
+          predicates:
+            - Path=/api/shop/car/**
+          filters:
+            - StripPrefix=1
+
+        - id: shop-order
+          uri: lb://shop-order
+          predicates:
+            - Path=/api/shop/order/**
+          filters:
+            - StripPrefix=1
+
+        - id: shop-kill
+          uri: lb://shop-kill
+          predicates:
+            - Path=/api/shop/kill/**
+          filters:
+            - StripPrefix=1
+
       globalcors:
         cors-configurations:
                   '[/**]':

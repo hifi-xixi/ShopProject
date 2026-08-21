@@ -1,0 +1,54 @@
+jwt:
+  secret: ${JWT_SECRET:}
+  expire: 900000
+
+server:
+  port: 8083
+
+spring:
+  application:
+    name: shop-product
+  cloud:
+    nacos:
+      discovery:
+        server-addr: localhost:8848
+      config:
+        enabled: false
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/shop_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false
+    username: root
+    password: ${DB_PASSWORD:}
+
+  data:
+    redis:
+      host: localhost
+      port: 6378
+
+  # Elasticsearch：商品全文搜索（服务端 8.x；生产建议装 ik 分词插件并把 pname 等 analyzer 换成 ik_max_word）
+  elasticsearch:
+    uris: http://localhost:9200
+    connection-timeout: 3s
+    socket-timeout: 10s
+
+  # RabbitMQ（消费消息）：消费 shop-order 投递的"下单扣库存"消息
+  rabbitmq:
+    host: localhost
+    port: 5672
+    virtual-host: /
+    username: ${RABBITMQ_USERNAME:}
+    password: ${RABBITMQ_PASSWORD:}
+    listener:
+      simple:
+        acknowledge-mode: manual   # 手动确认：扣库存成功才 ack，失败按逻辑重投/丢弃
+
+mybatis-plus:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+# ES 索引同步开关（本模块内部配置，非 nacos）
+shop:
+  es:
+    # 启动时若索引为空自动全量同步商品（ES 不可用不会导致启动失败，搜索会降级 DB）
+    auto-sync-on-start: true

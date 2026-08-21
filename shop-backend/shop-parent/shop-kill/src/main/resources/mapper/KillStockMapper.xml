@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecommerce.mapper.KillStockMapper">
+
+    <!--
+      原子扣减秒杀库存（抢购预留）。
+      关键在 WHERE 条件：stock_total >= num 才允许扣，MySQL 的 UPDATE 是行级原子操作，
+      两个并发请求同时扣，只有一个 affected 大于 0，防止超卖。
+    -->
+    <update id="decStock">
+        UPDATE t_kill_stock
+        SET stock_total = stock_total - #{num},
+            update_time = NOW()
+        WHERE activity_id = #{activityId}
+          AND stock_total &gt;= #{num}
+    </update>
+
+    <!-- 回补秒杀库存（超时关单/活动结束）：无条件加回 -->
+    <update id="incStock">
+        UPDATE t_kill_stock
+        SET stock_total = stock_total + #{num},
+            update_time = NOW()
+        WHERE activity_id = #{activityId}
+    </update>
+
+</mapper>

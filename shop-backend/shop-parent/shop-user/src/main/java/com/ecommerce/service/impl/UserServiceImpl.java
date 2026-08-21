@@ -4,13 +4,15 @@ import cn.hutool.crypto.SecureUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.ecommerce.config.RabbitConfig;
 import com.ecommerce.dto.UpdateInfoDto;
 import com.ecommerce.entity.User;
 import com.ecommerce.exception.BusinessException;
-import com.ecommerce.feign.CouponFeignClient;
 import com.ecommerce.mapper.UserMapper;
 import com.ecommerce.service.IUserService;
 import com.ecommerce.util.JwtUtil;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -32,8 +34,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 用户服务实现：注册 / 登录 / 双 token / 修改密码 / 个人信息
  *
- * <p>注册成功 / 登录成功会通过 {@link CouponFeignClient} 通知优惠券服务自动发券，
- * 发券失败只记日志，绝不影响注册、登录主流程。</p>
+ * <p>注册成功 / 登录成功后，把 uid 以消息形式投递给优惠券服务（{@link RabbitTemplate}），
+ * 由下游 shop-coupon 消费后自动发券。发消息失败只记日志，绝不影响注册、登录主流程。</p>
  */
 @Slf4j
 @Service
@@ -48,8 +50,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     @Autowired
     private JwtUtil jwtUtil;   // 公共模块里的 JWT 工具类
 
+    /** RabbitMQ 消息模板：登录/注册后把发券消息投递给优惠券服务 */
     @Autowired
-    private CouponFeignClient couponFeignClient;   // 优惠券服务，注册/登录后自动发券
+    private RabbitTemplate rabbitTemplate;
 
     @Value("${spring.mail.username}")
     private String from;       // 程序用来发邮件的邮箱
@@ -100,12 +103,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
 
         baseMapper.insertUser(user);
 
-        // 注册成功：通知优惠券服务自动发新人券（发券失败不影响注册，只记日志）
-        try {
-            couponFeignClient.grantNewUserCoupon(user.getUid());
-        } catch (Exception e) {
-            log.warn("新人券发放失败 uid={}", user.getUid(), e);
-        }
+        // 注册成功：投递"发新人券"消息，由 shop-coupon 消费后自动发券
+        //（发消息失败不影响注册，只记日志；可靠性由 publisher confirm + 消费端手动确认兜底）
+        sendCouponMessage(RabbitConfig.ROUTING_REGISTER, user.getUid());
 
         return "注册成功";
     }
@@ -124,12 +124,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         // 返回给前端前抹掉密码 hash，避免把密文泄露出去
         user.setUpass(null);
 
-        // 登录成功：通知优惠券服务记录连续登录，达标自动发奖励券（失败不影响登录，只记日志）
-        try {
-            couponFeignClient.loginReward(user.getUid());
-        } catch (Exception e) {
-            log.warn("登录奖励发放失败 uid={}", user.getUid(), e);
-        }
+        // 登录成功：投递"记录连续登录"消息，由 shop-coupon 消费后判断是否发奖励券
+        //（发消息失败不影响登录，只记日志）
+        sendCouponMessage(RabbitConfig.ROUTING_LOGIN, user.getUid());
 
         // access token：JWT，无状态、自校验，默认 15 分钟
         String accessToken = jwtUtil.createToken(user.getUid(), user.getUname());
@@ -162,12 +159,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         user.setUpass(null);
 
         // 免密续期也算"当天活跃"：用户一直不退出登录、每天靠 refresh 自动续期时，
-        // 连续登录天数靠这里累加（loginReward 内部对"同一天重复调用"是幂等的，不会多加）
-        try {
-            couponFeignClient.loginReward(user.getUid());
-        } catch (Exception e) {
-            log.warn("登录奖励发放失败 uid={}", user.getUid(), e);
-        }
+        // 连续登录天数靠这里累加（消费端 loginReward 对"同一天重复调用"是幂等的，不会多加）
+        sendCouponMessage(RabbitConfig.ROUTING_LOGIN, user.getUid());
 
         // 旋转：旧的 refresh token 作废，发一个新的（防止旧 token 被盗用）
         redisTemplate.delete("token:refresh:" + refreshToken);
@@ -333,6 +326,28 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     }
 
     // ==================== 私有工具方法 ====================
+
+    /**
+     * 向优惠券服务投递消息（exchange.direct.coupon + 指定路由键，消息体为 uid）。
+     *
+     * <p>每次发消息都带一个唯一的 CorrelationData（messageId），MQ 的 ack/return 回调
+     * 就能精确知道是哪条消息、有没有投递成功。发送失败（如 MQ 暂时不可达）只记日志，
+     * 绝不抛异常影响注册/登录主流程。</p>
+     *
+     * @param routingKey 路由键：coupon.login / coupon.register
+     * @param uid        用户id，作为消息体
+     */
+    private void sendCouponMessage(String routingKey, Long uid) {
+        // messageId 全局唯一，可靠性投递时用来对账
+        CorrelationData data = new CorrelationData(UUID.randomUUID().toString());
+        try {
+            // 消息体用 String 传输，下游以 String 接收后解析，避免默认序列化器不兼容
+            rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, routingKey, String.valueOf(uid), data);
+        } catch (Exception e) {
+            log.error("优惠券消息投递失败 routingKey={} uid={}，messageId={}",
+                    routingKey, uid, data.getId(), e);
+        }
+    }
 
     /**
      * 按邮箱查用户（注册/忘记密码都用）

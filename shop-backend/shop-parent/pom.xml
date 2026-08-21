@@ -18,7 +18,7 @@
         <module>shop-user</module>
         <module>shop-order</module>
         <module>shop-coupon</module>
-        <module>shop-skill</module>
+        <module>shop-kill</module>
         <module>shop-store</module>
         <module>shop-product</module>
         <module>shop-admin</module>
