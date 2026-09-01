@@ -55,12 +55,14 @@ public class KillServiceImpl implements IKillService {
      * </pre>
      */
     private static final DefaultRedisScript<Long> KILL_SCRIPT = new DefaultRedisScript<>(
-            "if redis.call('exists', KEYS[2]) == 1 then return 0 end\n"
-                    + "local s = redis.call('get', KEYS[1])\n"
-                    + "if not s or tonumber(s) < tonumber(ARGV[2]) then return -1 end\n"
-                    + "redis.call('decrby', KEYS[1], ARGV[2])\n"
-                    + "redis.call('setex', KEYS[2], ARGV[1], '1')\n"
-                    + "return 1", Long.class);
+            """
+            if redis.call('exists', KEYS[2]) == 1 then return 0 end
+            local s = redis.call('get', KEYS[1])
+            if not s or tonumber(s) < tonumber(ARGV[2]) then return -1 end
+            redis.call('decrby', KEYS[1], ARGV[2])
+            redis.call('setex', KEYS[2], ARGV[1], '1')
+            return 1
+            """, Long.class);
 
     private final KillActivityMapper activityMapper;
     private final KillStockMapper killStockMapper;
