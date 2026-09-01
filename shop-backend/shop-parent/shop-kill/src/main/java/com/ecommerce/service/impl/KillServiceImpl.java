@@ -54,6 +54,14 @@ public class KillServiceImpl implements IKillService {
      * 返回：0 已抢购过；-1 库存不足；1 预留成功
      * </pre>
      */
+//    private static final DefaultRedisScript<Long> KILL_SCRIPT = new DefaultRedisScript<>(
+//            "if redis.call('exists', KEYS[2]) == 1 then return 0 end\n"
+//                    + "local s = redis.call('get', KEYS[1])\n"
+//                    + "if not s or tonumber(s) < tonumber(ARGV[2]) then return -1 end\n"
+//                    + "redis.call('decrby', KEYS[1], ARGV[2])\n"
+//                    + "redis.call('setex', KEYS[2], ARGV[1], '1')\n"
+//                    + "return 1", Long.class);
+
     private static final DefaultRedisScript<Long> KILL_SCRIPT = new DefaultRedisScript<>(
             """
             if redis.call('exists', KEYS[2]) == 1 then return 0 end
