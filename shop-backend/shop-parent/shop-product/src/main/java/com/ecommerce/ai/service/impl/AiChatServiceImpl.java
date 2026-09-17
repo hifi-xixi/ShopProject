@@ -87,13 +87,14 @@ public class AiChatServiceImpl implements IAiChatService {
     public AiChatReplyVo chat(Long uid, AiChatDto dto) {
         ensureAvailable(uid, dto);
         String conversationId = resolveConversationId(uid, dto.getConversationId());
-        String userText = buildUserText(dto.getMessage(), retrieveReferences(dto.getMessage()));
+        String systemText = buildSystemText(retrieveReferences(dto.getMessage()));
 
         String reply;
         try {
             reply = customerServiceChatClient.prompt()
-                    .user(userText)
-                    .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
+                    .system(systemText)
+                    .user(dto.getMessage())
+                    .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, memoryKey(uid, conversationId)))
                     .tools(productAiTools, orderTools(uid))
                     .call()
                     .content();
@@ -111,10 +112,12 @@ public class AiChatServiceImpl implements IAiChatService {
 
     @Override
     public SseEmitter chatStream(Long uid, AiChatDto dto) {
-        // 所有校验都在创建 emitter 之前完成，保证参数有问题时返回的是正常 JSON 错误
+        // 校验全部前置：抛 BusinessException 时还没创建 emitter，走 GlobalExceptionHandler。
+        // 注意本接口映射带 produces=text/event-stream，异常响应会被内容协商挡成 406（无 body），
+        // 所以前端拿到 406 后会退回一次性接口 /ai/chat 取值 —— 错误提示最终由那条路径给出。
         ensureAvailable(uid, dto);
         String conversationId = resolveConversationId(uid, dto.getConversationId());
-        String userText = buildUserText(dto.getMessage(), retrieveReferences(dto.getMessage()));
+        String systemText = buildSystemText(retrieveReferences(dto.getMessage()));
 
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         // 持有订阅，客户端断开时及时取消，避免白跑一次模型调用
@@ -129,8 +132,9 @@ public class AiChatServiceImpl implements IAiChatService {
         aiChatExecutor.execute(() -> {
             try {
                 Flux<String> flux = customerServiceChatClient.prompt()
-                        .user(userText)
-                        .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
+                        .system(systemText)
+                        .user(dto.getMessage())
+                        .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, memoryKey(uid, conversationId)))
                         .tools(productAiTools, orderTools(uid))
                         .stream()
                         .content();
@@ -174,17 +178,24 @@ public class AiChatServiceImpl implements IAiChatService {
     }
 
     /**
-     * 把检索到的商品作为参考资料拼进用户消息
+     * 系统提示词 = 基础提示词 + 本轮 RAG 参考资料
      *
-     * <p>明确写了「不得据此编造」：向量召回是相似度匹配，可能召回不相关的商品，
+     * <p><b>参考资料必须放系统消息，不能拼进用户消息。</b>
+     * {@code MessageChatMemoryAdvisor} 会把「用户消息」原样写进会话历史，
+     * 如果把商品清单拼在用户消息里，每轮都会有一份召回结果永久留在上下文中：
+     * token 持续膨胀，而且几轮之前的旧召回还会继续参与后续推理、误导模型。
+     * 放系统消息则每轮现算现用，天然不进历史。</p>
+     *
+     * <p>另外这里明确写了「不得据此编造」：向量召回是相似度匹配，可能召回不相关的商品，
      * 不约束的话模型容易把无关商品的信息强行套到顾客问题上。</p>
      */
-    private String buildUserText(String question, List<ProductVo> references) {
+    private String buildSystemText(List<ProductVo> references) {
+        String base = aiProperties.getChat().getSystemPrompt();
         if (references == null || references.isEmpty()) {
-            return question;
+            return base == null ? "" : base;
         }
-        StringBuilder sb = new StringBuilder();
-        sb.append("【系统检索到的可能相关商品，仅供参考；若与问题无关请直接忽略，不得据此编造信息】\n");
+        StringBuilder sb = new StringBuilder(base == null ? "" : base);
+        sb.append("\n\n【系统检索到的可能相关商品，仅供参考；若与顾客问题无关请直接忽略，不得据此编造信息】\n");
         for (ProductVo p : references) {
             sb.append("- ").append(p.getPname());
             if (p.getPrice() != null) {
@@ -198,7 +209,6 @@ public class AiChatServiceImpl implements IAiChatService {
             }
             sb.append("（商品id=").append(p.getPid()).append("）\n");
         }
-        sb.append("\n【顾客的问题】").append(question);
         return sb.toString();
     }
 
@@ -238,6 +248,21 @@ public class AiChatServiceImpl implements IAiChatService {
             return fromClient;
         }
         return "u" + uid + "-" + DateUtil.today();
+    }
+
+    /**
+     * 会话记忆的真实 key：{@code uid + ":" + 客户端会话id}
+     *
+     * <p><b>必须加上 uid 前缀</b>。客户端传上来的 conversationId 是它自己可控的字符串，
+     * 而兜底 id（{@code u3-2026-09-17}）恰好也能通过白名单校验；如果直接用客户端给的值当 Redis key，
+     * 攻击者只要枚举 {@code u1-今天} / {@code u2-今天} 就能读到、甚至往别人的会话里注入内容
+     * （用户 id 是自增小整数、日期是公开信息，枚举成本极低）。</p>
+     *
+     * <p>加上服务端从网关注入的 uid 前缀后，客户端无论在 id 里写什么都不可能越出自己的命名空间——
+     * 白名单正则不允许 {@code :}，所以也没法伪造前缀。</p>
+     */
+    private String memoryKey(Long uid, String conversationId) {
+        return uid + ":" + conversationId;
     }
 
     private void sendToken(SseEmitter emitter, String token) {

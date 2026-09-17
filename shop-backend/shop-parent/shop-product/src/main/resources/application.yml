@@ -136,5 +136,7 @@ shop:
     recommend:
       # 每次推荐返回几条相似商品
       top-k: 6
-      # 余弦相似度下限，低于该值认为不相关（0 = 不过滤）
-      similarity-threshold: 0.5
+      # 相似度下限。⚠️ 这是 ES kNN 的刻度，不是原始余弦值：ES 对 cosine 归一化为 (1+cos)/2，
+      # 所以 ES刻度 0.5 ⇔ cos 0（等于不过滤）、0.6 ⇔ cos 0.2、0.75 ⇔ cos 0.5。
+      # 默认 0.6 是温和门槛，只挡明显无关的召回，不会把结果过滤空。
+      similarity-threshold: 0.6

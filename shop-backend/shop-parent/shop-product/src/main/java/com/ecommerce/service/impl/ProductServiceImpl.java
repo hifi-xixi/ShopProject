@@ -6,7 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.ecommerce.ai.service.IAiProductService;
+import com.ecommerce.ai.event.ProductVectorEvent;
 import com.ecommerce.document.ProductDocument;
 import com.ecommerce.dto.CreateProductDto;
 import com.ecommerce.dto.StockItemDto;
@@ -37,6 +37,7 @@ import org.springframework.data.elasticsearch.core.query.HighlightQuery;
 import org.springframework.data.elasticsearch.core.query.highlight.Highlight;
 import org.springframework.data.elasticsearch.core.query.highlight.HighlightField;
 import org.springframework.data.elasticsearch.core.query.highlight.HighlightParameters;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,7 +73,7 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
     private final ObjectMapper objectMapper;
     private final IProductIndexService productIndexService;
     private final ElasticsearchOperations esOperations;
-    private final IAiProductService aiProductService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ProductServiceImpl(ProductStockMapper stockMapper,
                               CategoryMapper categoryMapper,
@@ -80,14 +81,14 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
                               ObjectMapper objectMapper,
                               IProductIndexService productIndexService,
                               ElasticsearchOperations esOperations,
-                              IAiProductService aiProductService) {
+                              ApplicationEventPublisher eventPublisher) {
         this.stockMapper = stockMapper;
         this.categoryMapper = categoryMapper;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.productIndexService = productIndexService;
         this.esOperations = esOperations;
-        this.aiProductService = aiProductService;
+        this.eventPublisher = eventPublisher;
     }
 
     // ==================== 新增商品 ====================
@@ -118,8 +119,9 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
             stockMapper.insert(buildSku(p.getPid(), sku, now));
         }
 
-        // 向量化入库：异步 + 内部吞异常，不会拖慢也不会影响上面的事务
-        aiProductService.syncVector(p.getPid());
+        // 向量化入库：发事件，等事务提交后由 ProductVectorSyncListener 异步处理。
+        // 不能在这里直接调 —— 事务还没提交，异步线程会读不到这条新商品。
+        eventPublisher.publishEvent(ProductVectorEvent.sync(p.getPid()));
     }
 
     // ==================== 编辑商品 ====================
@@ -168,7 +170,8 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
         }
 
         syncEsQuietly(dto.getPid());
-        aiProductService.syncVector(dto.getPid());
+        // 同上：提交后再重建向量，否则异步线程会读到修改前的旧值
+        eventPublisher.publishEvent(ProductVectorEvent.sync(dto.getPid()));
     }
 
     // ==================== 上下架 ====================
@@ -190,11 +193,10 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
 
         // 下架时 syncOne 会把文档从搜索索引里删掉；上架则写入
         syncEsQuietly(pid);
-        if (status == 1) {
-            aiProductService.syncVector(pid);
-        } else {
-            aiProductService.deleteVector(pid);
-        }
+        // 向量同步同样等提交后；上架重建、下架移除
+        eventPublisher.publishEvent(status == 1
+                ? ProductVectorEvent.sync(pid)
+                : ProductVectorEvent.remove(pid));
     }
 
     // ==================== 首页分页（热点） ====================

@@ -81,6 +81,12 @@ public class AiController {
      *
      * <p>前端用 fetch 读取流（EventSource 无法自定义 Authorization 头，所以不能用它）。
      * 事件名约定：{@code conversationId} = 会话 id，{@code message} = 回答片段，{@code error} = 出错提示。</p>
+     *
+     * <p>{@code produces} 不能去掉：SseEmitter 响应体的 {@code text/event-stream} 内容类型
+     * 就是靠它设的（Spring 的 ResponseBodyEmitterReturnValueHandler 不会自己设）。
+     * 副作用是——校验失败等异常走 GlobalExceptionHandler 时，可写类型只剩 event-stream，
+     * 会被内容协商挡成 <b>406 且无响应体</b>。前端因此拿不到具体错误文案，
+     * 需要靠退回一次性接口 /ai/chat 才能把真正的原因（如「未配置 DEEPSEEK_API_KEY」）显示出来。</p>
      */
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter chatStream(@RequestHeader(value = "userId", required = false) Long uid,

@@ -118,11 +118,15 @@ export default {
       localStorage.removeItem(CONVERSATION_KEY)
       this.conversationId = ''
     },
-    abort () {
+    /** 只中断底层连接（不动 streaming 状态），用于流式失败后回落前先收尾 */
+    closeStream () {
       if (this.controller) {
         try { this.controller.abort() } catch (e) { /* 忽略 */ }
         this.controller = null
       }
+    },
+    abort () {
+      this.closeStream()
       this.streaming = false
     },
     scrollToBottom () {
@@ -147,6 +151,8 @@ export default {
       try {
         await this.streamReply(text, reply)
       } catch (e) {
+        // 先收掉可能还挂着的流（例如后端返回 406/报错时 reader 仍是打开的）
+        this.closeStream()
         // 流式失败 → 退回一次性接口，保证用户始终能拿到回答
         try {
           await this.syncReply(text, reply)

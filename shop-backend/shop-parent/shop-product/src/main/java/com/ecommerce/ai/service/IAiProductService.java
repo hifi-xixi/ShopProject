@@ -19,16 +19,20 @@ public interface IAiProductService {
     AiProductDraftVo generateDraftFromImage(String img);
 
     /**
-     * 把商品写入向量库（异步，失败只记日志）
+     * 把商品写入向量库（重建）
      *
-     * <p>商品上架/修改后调用。内部自行吞掉所有异常——向量化失败最多是推荐少一个商品，
-     * 绝不能让「新增商品」这个主流程失败。首次调用还可能要下载向量模型，耗时以分钟计，
-     * 所以在独立线程池里跑，不阻塞商品接口响应。</p>
+     * <p>内部吞掉所有异常——向量化失败最多是推荐少一个商品，绝不能让商品主流程失败。</p>
+     *
+     * <p>本方法自身<b>不</b>切线程：调用方必须保证它在商品事务<b>提交之后</b>执行，
+     * 否则会读到未提交的数据。生产路径上由 {@code ProductVectorSyncListener}
+     * 通过 {@code @TransactionalEventListener(AFTER_COMMIT) + @Async} 调用。</p>
      */
     void syncVector(Long pid);
 
     /**
-     * 删除商品的向量（商品下架/删除时调用，同样异步且吞异常）
+     * 删除商品的向量（商品下架/删除时用），同样吞异常
+     *
+     * <p>与 {@link #syncVector} 一样，需在商品事务提交后调用。</p>
      */
     void deleteVector(Long pid);
 

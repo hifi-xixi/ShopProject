@@ -3,7 +3,8 @@ package com.ecommerce.ai.service.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.http.HttpUtil;
+import cn.hutool.http.HttpRequest;
+import cn.hutool.http.HttpResponse;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ecommerce.ai.config.AiProperties;
 import com.ecommerce.ai.service.IAiProductService;
@@ -23,11 +24,14 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.io.ByteArrayResource;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MimeTypeUtils;
 import org.springframework.util.StringUtils;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,8 +47,9 @@ import java.util.stream.Collectors;
  *
  * <p><b>失败隔离</b>是这里的核心设计约束：向量化要下载模型、要连 ES、要调外部接口，
  * 任何一环出问题都不允许影响「新增/修改商品」这个主流程，也不允许让商品服务起不来。
- * 因此：写向量的方法全部 {@code @Async} + 吞异常只记日志；读向量的方法把异常翻译成
- * 可读的业务异常返回给前端，而不是 500 堆栈。</p>
+ * 因此：写向量的方法吞异常只记日志（并统一由 {@code ProductVectorSyncListener} 在商品事务
+ * 提交后异步调用，见方法注释）；读向量的方法把异常翻译成可读的业务异常返回给前端，
+ * 而不是 500 堆栈。</p>
  */
 @Slf4j
 @Service
@@ -68,7 +73,7 @@ public class AiProductServiceImpl implements IAiProductService {
     /** 全量重建向量的并发闸门，防止重复点击导致模型额度被瞬间打光 */
     private final AtomicBoolean reindexing = new AtomicBoolean(false);
 
-    public AiProductServiceImpl(@Qualifier("visionChatClient") ChatClient visionChatClient,
+    public AiProductServiceImpl(@Lazy @Qualifier("visionChatClient") ChatClient visionChatClient,
                                @Lazy VectorStore vectorStore,
                                ProductMapper productMapper,
                                CategoryMapper categoryMapper,
@@ -98,19 +103,7 @@ public class AiProductServiceImpl implements IAiProductService {
         }
 
         String url = toFullImageUrl(img);
-        byte[] bytes;
-        try {
-            bytes = HttpUtil.downloadBytes(url);
-        } catch (Exception e) {
-            log.error("下载商品图片失败 url=" + url, e);
-            throw new BusinessException("图片下载失败，请确认图片地址可公网访问");
-        }
-        if (bytes == null || bytes.length == 0) {
-            throw new BusinessException("图片内容为空，请重新上传");
-        }
-        if (bytes.length > MAX_IMAGE_BYTES) {
-            throw new BusinessException("图片过大（超过 10MB），请压缩后再试");
-        }
+        byte[] bytes = downloadImage(url);
 
         // 候选类目：只给叶子类目，并让模型从中选真实 id，避免它编造一个不存在的 categoryId
         List<Category> leaves = listLeafCategories();
@@ -212,18 +205,97 @@ public class AiProductServiceImpl implements IAiProductService {
     }
 
     /**
-     * 把前端传来的七牛 key 拼成完整 URL；已经是 http(s) 链接的原样返回
+     * 把前端传来的七牛 key 拼成完整 URL
+     *
+     * <p>如果传来的是完整 URL，会校验它的域名必须是配置的七牛域名。
+     * 因为服务端会代发这个请求，若不校验，任何人都能借这个接口让服务器去请求任意地址
+     * （盲 SSRF：可以拿它探测内网存活、触发内网 GET）。</p>
      */
     private String toFullImageUrl(String img) {
         String trimmed = img.trim();
+        String domain = aiProperties.getVision().getOssDomain();
         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            String allowedHost = hostOf(domain);
+            if (!StringUtils.hasText(allowedHost)) {
+                throw new BusinessException("后端未配置七牛访问域名（shop.ai.vision.oss-domain），无法校验图片地址");
+            }
+            if (!allowedHost.equalsIgnoreCase(hostOf(trimmed))) {
+                throw new BusinessException("只允许使用本站图床的图片（" + allowedHost + "），请在页面上传后再试");
+            }
             return trimmed;
         }
-        String domain = aiProperties.getVision().getOssDomain();
         if (!StringUtils.hasText(domain)) {
             throw new BusinessException("后端未配置七牛访问域名（shop.ai.vision.oss-domain），无法读取图片");
         }
         return StrUtil.removeSuffix(domain.trim(), "/") + "/" + StrUtil.removePrefix(trimmed, "/");
+    }
+
+    /**
+     * 取 URL 的 host，解析不出来返回 null
+     */
+    private String hostOf(String url) {
+        if (!StringUtils.hasText(url)) {
+            return null;
+        }
+        try {
+            return URI.create(url.trim()).getHost();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 下载图片：显式超时 + 边读边限长
+     *
+     * <p>两个必须点：</p>
+     * <ul>
+     *   <li><b>必须显式设超时</b>：Hutool 的全局默认超时是 -1（永不超时），
+     *       不设的话一条恶意/慢速请求就能长期占住一个 Tomcat 线程。</li>
+     *   <li><b>限长必须边读边判</b>：先全量下载再比较大小是没用的——
+     *       响应体早就整块进堆了，挡不住内存被打爆。所以这里读流时逐块累加判断。</li>
+     * </ul>
+     */
+    private byte[] downloadImage(String url) {
+        int timeoutMs = Math.max(1, aiProperties.getVision().getTimeoutSeconds()) * 1000;
+        try (HttpResponse response = HttpRequest.get(url).timeout(timeoutMs).execute()) {
+            if (!response.isOk()) {
+                log.error("下载商品图片失败 url=" + url + " HTTP " + response.getStatus());
+                throw new BusinessException("图片下载失败（HTTP " + response.getStatus() + "）");
+            }
+            // 服务端声明了长度就提前拒绝，省掉一次无用的读取
+            if (response.contentLength() > MAX_IMAGE_BYTES) {
+                throw new BusinessException("图片过大（超过 10MB），请压缩后再试");
+            }
+            byte[] bytes = readAtMost(response.bodyStream(), MAX_IMAGE_BYTES);
+            if (bytes.length == 0) {
+                throw new BusinessException("图片内容为空，请重新上传");
+            }
+            return bytes;
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("下载商品图片失败 url=" + url, e);
+            throw new BusinessException("图片下载失败，请确认图片地址可公网访问");
+        }
+    }
+
+    /**
+     * 最多读 max 字节，超出直接报错（不把多余的读进内存）
+     */
+    private byte[] readAtMost(InputStream in, long max) throws IOException {
+        if (in == null) {
+            throw new BusinessException("图片内容为空，请重新上传");
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream(16 * 1024);
+        byte[] buffer = new byte[8192];
+        int n;
+        while ((n = in.read(buffer)) != -1) {
+            if (out.size() + n > max) {
+                throw new BusinessException("图片过大（超过 10MB），请压缩后再试");
+            }
+            out.write(buffer, 0, n);
+        }
+        return out.toByteArray();
     }
 
     /**
@@ -246,7 +318,6 @@ public class AiProductServiceImpl implements IAiProductService {
     // ==================== 向量化与推荐 ====================
 
     @Override
-    @Async("aiTaskExecutor")
     public void syncVector(Long pid) {
         try {
             Product p = productMapper.selectById(pid);
@@ -270,7 +341,6 @@ public class AiProductServiceImpl implements IAiProductService {
     }
 
     @Override
-    @Async("aiTaskExecutor")
     public void deleteVector(Long pid) {
         try {
             vectorStore.delete(List.of(String.valueOf(pid)));
@@ -326,6 +396,7 @@ public class AiProductServiceImpl implements IAiProductService {
 
     @Override
     public List<ProductVo> recommend(Long pid, Integer size) {
+        ensureAiEnabled();
         Product self = productMapper.selectById(pid);
         if (self == null) {
             throw new BusinessException("商品不存在");
@@ -348,6 +419,7 @@ public class AiProductServiceImpl implements IAiProductService {
 
     @Override
     public List<ProductVo> semanticSearch(String query, int topK) {
+        ensureAiEnabled();
         if (!StringUtils.hasText(query)) {
             return List.of();
         }

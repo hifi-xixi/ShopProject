@@ -58,6 +58,12 @@ public class AiConfig {
      * <p>不让它用默认的 {@code SimpleAsyncTaskExecutor}：那个每次调用都新建线程、无上限，
      * 商品批量导入时会瞬间打出大量线程。这里用有界队列 + 调用方阻塞（CallerRunsPolicy），
      * 压力大时退化为同步执行，至少保证任务不丢。</p>
+     *
+     * <p><b>已知副作用（当前无害，改动时要留意）</b>：这两个 {@code ThreadPoolTaskExecutor} Bean
+     * 会让 Boot 的 {@code TaskExecutionAutoConfiguration}（{@code @ConditionalOnMissingBean(Executor.class)}）
+     * 不再创建默认的 {@code applicationTaskExecutor}。也就是说，将来任何<b>没写执行器名</b>的
+     * {@code @Async} 会退回无上限的 {@code SimpleAsyncTaskExecutor}。目前全项目除本包外没有
+     * 其他 {@code @Async}，也没有用 MVC 异步，所以没有实际影响；真要加的时候记得指定执行器名。</p>
      */
     @Bean("aiTaskExecutor")
     public ThreadPoolTaskExecutor aiTaskExecutor() {
@@ -94,14 +100,15 @@ public class AiConfig {
      * 智能客服 ChatClient（DeepSeek）
      *
      * <p>DeepSeek 由 starter 自动装配成唯一的 {@code ChatModel}（见 application.yml 的
-     * {@code spring.ai.model.chat=deepseek}），这里只负责挂上系统提示词和 Redis 会话记忆。</p>
+     * {@code spring.ai.model.chat=deepseek}），这里只负责挂上 Redis 会话记忆。</p>
+     *
+     * <p>刻意<b>不</b>设 {@code defaultSystem}：系统提示词要按轮拼接 RAG 检索结果，
+     * 由调用方每轮通过 {@code .system(...)} 显式传入，语义最清晰（避免与 default 的覆盖/叠加歧义）。</p>
      */
     @Bean
     public ChatClient customerServiceChatClient(ChatModel chatModel,
-                                               ChatMemory chatMemory,
-                                               AiProperties props) {
+                                               ChatMemory chatMemory) {
         return ChatClient.builder(chatModel)
-                .defaultSystem(props.getChat().getSystemPrompt())
                 .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory)
                         // 流式回答时，advisor 需要一个调度器把逐个 token 聚合成完整回复再落记忆；
                         // 不指定的话流式对话的「客服回答」不会进会话历史，多轮上下文就断了

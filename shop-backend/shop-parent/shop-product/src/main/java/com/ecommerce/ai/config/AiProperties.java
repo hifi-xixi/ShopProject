@@ -107,7 +107,20 @@ public class AiProperties {
         /** 返回条数 */
         private int topK = 6;
 
-        /** 相似度下限（0 表示不过滤） */
-        private double similarityThreshold = 0.5;
+        /**
+         * 相似度下限。
+         *
+         * <p>⚠️ 这个值用的是 <b>Elasticsearch kNN 的相似度刻度</b>，不是原始余弦值：
+         * ES 对 cosine 做了归一化 {@code score = (1 + cos) / 2}，取值 [0,1]，
+         * 换算关系是 {@code ES刻度 = (1 + cos) / 2}，即</p>
+         * <pre>
+         *   ES 刻度 0.5  ⇔ cos 0     （等于不设门槛）
+         *   ES 刻度 0.6  ⇔ cos 0.2
+         *   ES 刻度 0.75 ⇔ cos 0.5
+         * </pre>
+         * <p>默认 0.6（≈ cos 0.2）是个温和的门槛：只挡掉语义上明显无关的召回，
+         * 不会把结果过滤到空。要按余弦习惯调参，按上面的公式换算。</p>
+         */
+        private double similarityThreshold = 0.6;
     }
 }
