@@ -6,9 +6,11 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.ecommerce.ai.service.IAiProductService;
 import com.ecommerce.document.ProductDocument;
 import com.ecommerce.dto.CreateProductDto;
 import com.ecommerce.dto.StockItemDto;
+import com.ecommerce.dto.UpdateProductDto;
 import com.ecommerce.entity.Category;
 import com.ecommerce.entity.Product;
 import com.ecommerce.entity.ProductStock;
@@ -41,9 +43,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -68,19 +72,22 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
     private final ObjectMapper objectMapper;
     private final IProductIndexService productIndexService;
     private final ElasticsearchOperations esOperations;
+    private final IAiProductService aiProductService;
 
     public ProductServiceImpl(ProductStockMapper stockMapper,
                               CategoryMapper categoryMapper,
                               StringRedisTemplate redisTemplate,
                               ObjectMapper objectMapper,
                               IProductIndexService productIndexService,
-                              ElasticsearchOperations esOperations) {
+                              ElasticsearchOperations esOperations,
+                              IAiProductService aiProductService) {
         this.stockMapper = stockMapper;
         this.categoryMapper = categoryMapper;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.productIndexService = productIndexService;
         this.esOperations = esOperations;
+        this.aiProductService = aiProductService;
     }
 
     // ==================== 新增商品 ====================
@@ -88,39 +95,105 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void add(CreateProductDto dto) {
-        Category category = categoryMapper.selectById(dto.getCategoryId());
-        if (category == null) {
-            throw new BusinessException("类目不存在");
-        }
+        Category category = requireCategory(dto.getCategoryId());
+        // 底价一律由服务端按 SKU 重算：它参与搜索排序和列表展示，不能跟 SKU 脱节
+        BigDecimal lowestPrice = lowestSkuPrice(dto.getSkus());
 
         // SPU
         Product p = new Product();
         BeanUtil.copyProperties(dto, p);
         p.setCategoryName(category.getCname());
         p.setStoreId(0L);
+        p.setPrice(lowestPrice);
         if (p.getStatus() == null) p.setStatus(1);
         Date now = new Date();
         p.setCreateTime(now);
         p.setUpdateTime(now);
         save(p);
 
-        // 增量同步 ES 索引：失败只记日志，不影响主流程，可稍后用 /search/sync 全量兜底
-        try {
-            productIndexService.syncOne(p.getPid());
-        } catch (Exception e) {
-            log.error("商品索引增量同步失败 pid={}（不影响主流程，可稍后全量同步）", p.getPid(), e);
-        }
+        syncEsQuietly(p.getPid());
 
         // SKU 列表
         for (StockItemDto sku : dto.getSkus()) {
-            ProductStock ps = new ProductStock();
-            ps.setProductId(p.getPid());
-            ps.setStock(sku.getStock());
-            ps.setPrice(sku.getPrice());
-            ps.setAttrs(writeJson(sku.getAttrs() == null ? Map.of() : sku.getAttrs()));
-            ps.setCreateTime(now);
-            ps.setUpdateTime(now);
-            stockMapper.insert(ps);
+            stockMapper.insert(buildSku(p.getPid(), sku, now));
+        }
+
+        // 向量化入库：异步 + 内部吞异常，不会拖慢也不会影响上面的事务
+        aiProductService.syncVector(p.getPid());
+    }
+
+    // ==================== 编辑商品 ====================
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void update(UpdateProductDto dto) {
+        Product existing = getById(dto.getPid());
+        if (existing == null) {
+            throw new BusinessException("商品不存在");
+        }
+        Category category = requireCategory(dto.getCategoryId());
+        BigDecimal lowestPrice = lowestSkuPrice(dto.getSkus());
+
+        Product p = new Product();
+        BeanUtil.copyProperties(dto, p);
+        p.setPid(dto.getPid());
+        p.setCategoryName(category.getCname());
+        p.setPrice(lowestPrice);
+        p.setUpdateTime(new Date());
+        // 刻意不 set 的字段：sales / rating / createTime / storeId。
+        // MyBatis-Plus 默认 NOT_NULL 策略下 null 字段不进 UPDATE，所以这些统计与历史字段不会被覆盖。
+        // status 则跟着表单走：DTO 里带了就更新（编辑表单有上下架单选），没带就保持原值。
+        // 同步逻辑对两种状态都成立——下架时 syncOne/ syncVector 会把索引和向量一并删掉。
+        updateById(p);
+
+        Date now = new Date();
+        for (StockItemDto sku : dto.getSkus()) {
+            if (sku.getPsid() == null) {
+                // 新增规格
+                stockMapper.insert(buildSku(dto.getPid(), sku, now));
+                continue;
+            }
+            // 更新已有规格：先确认这个 psid 真属于本商品，防止越权改到别人的 SKU
+            ProductStock exist = stockMapper.selectById(sku.getPsid());
+            if (exist == null || !dto.getPid().equals(exist.getProductId())) {
+                throw new BusinessException("规格不存在或不属于该商品：" + sku.getPsid());
+            }
+            ProductStock up = new ProductStock();
+            up.setPsid(sku.getPsid());
+            up.setStock(sku.getStock());
+            up.setPrice(sku.getPrice());
+            up.setAttrs(writeJson(sku.getAttrs() == null ? Map.of() : sku.getAttrs()));
+            up.setUpdateTime(now);
+            stockMapper.updateById(up);
+        }
+
+        syncEsQuietly(dto.getPid());
+        aiProductService.syncVector(dto.getPid());
+    }
+
+    // ==================== 上下架 ====================
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateStatus(Long pid, Integer status) {
+        if (status == null || (status != 1 && status != 2)) {
+            throw new BusinessException("状态只能是 1(上架) 或 2(下架)");
+        }
+        if (getById(pid) == null) {
+            throw new BusinessException("商品不存在");
+        }
+        Product p = new Product();
+        p.setPid(pid);
+        p.setStatus(status);
+        p.setUpdateTime(new Date());
+        updateById(p);
+
+        // 下架时 syncOne 会把文档从搜索索引里删掉；上架则写入
+        syncEsQuietly(pid);
+        if (status == 1) {
+            aiProductService.syncVector(pid);
+        } else {
+            aiProductService.deleteVector(pid);
         }
     }
 
@@ -202,7 +275,8 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
         try {
             return esSearch(page, size, categoryId, keyword.trim(), sort);
         } catch (Exception e) {
-            log.warn("ES 搜索异常，降级数据库搜索。keyword={}，原因：{}", keyword, e.getMessage());
+            // 同上：这里是 MyBatis 的 Log，不支持 {} 占位符，必须拼接
+            log.warn("ES 搜索异常，降级数据库搜索。keyword=" + keyword + "，原因：" + e.getMessage());
             return dbSearch(page, size, categoryId, keyword);
         }
     }
@@ -349,6 +423,58 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
     }
 
     // ==================== 私有方法 ====================
+
+    /**
+     * 校验类目存在并返回它
+     */
+    private Category requireCategory(Long categoryId) {
+        Category category = categoryMapper.selectById(categoryId);
+        if (category == null) {
+            throw new BusinessException("类目不存在");
+        }
+        return category;
+    }
+
+    /**
+     * 底价 = 所有 SKU 里的最低价。
+     * 全流程不信任前端传来的 price，避免「底价与 SKU 不一致」导致列表/搜索排序失真。
+     */
+    private BigDecimal lowestSkuPrice(List<StockItemDto> skus) {
+        return skus.stream()
+                .map(StockItemDto::getPrice)
+                .filter(Objects::nonNull)
+                .min(Comparator.naturalOrder())
+                .orElseThrow(() -> new BusinessException("请至少填写一个规格的价格"));
+    }
+
+    /**
+     * StockItemDto → ProductStock 实体（新增用；更新走单独的字段拼装，避免误改 createTime）
+     */
+    private ProductStock buildSku(Long pid, StockItemDto sku, Date now) {
+        ProductStock ps = new ProductStock();
+        ps.setProductId(pid);
+        ps.setStock(sku.getStock());
+        ps.setPrice(sku.getPrice());
+        ps.setAttrs(writeJson(sku.getAttrs() == null ? Map.of() : sku.getAttrs()));
+        ps.setCreateTime(now);
+        ps.setUpdateTime(now);
+        return ps;
+    }
+
+    /**
+     * 增量同步 ES 索引：失败只记日志，不影响主流程，可稍后用 /search/sync 全量兜底。
+     *
+     * <p>注意日志用字符串拼接而不是 {@code {}} 占位符：本类继承了 ServiceImpl，
+     * 自带的 {@code protected Log log}（MyBatis）会遮蔽 Lombok 的 @Slf4j，
+     * 而 MyBatis 的 Log 不支持占位符替换，写了 {@code {}} 只会原样打印出来。</p>
+     */
+    private void syncEsQuietly(Long pid) {
+        try {
+            productIndexService.syncOne(pid);
+        } catch (Exception e) {
+            log.error("商品索引增量同步失败 pid=" + pid + "（不影响主流程，可稍后全量同步）", e);
+        }
+    }
 
     private ProductVo toVo(Product p) {
         ProductVo vo = new ProductVo();

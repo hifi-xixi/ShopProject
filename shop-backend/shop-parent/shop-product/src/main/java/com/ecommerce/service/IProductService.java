@@ -2,17 +2,38 @@ package com.ecommerce.service;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.ecommerce.dto.CreateProductDto;
+import com.ecommerce.dto.UpdateProductDto;
 import com.ecommerce.vo.ProductDetailVo;
 import com.ecommerce.vo.ProductSearchVo;
 import com.ecommerce.vo.ProductVo;
 
 /**
- * 商品服务：录入 / 首页分页(热点) / ES 搜索 / 详情
+ * 商品服务：录入 / 编辑 / 上下架 / 首页分页(热点) / ES 搜索 / 详情
  */
 public interface IProductService {
 
-    /** 新增商品（SPU + SKU 列表），事务；保存成功后增量同步 ES 索引（失败不影响主流程） */
+    /**
+     * 新增商品（SPU + SKU 列表），事务。
+     *
+     * <p>底价由服务端按 SKU 最低价计算；保存成功后增量同步 ES 索引与 AI 向量库，
+     * 两者失败都只记日志，不影响主流程。</p>
+     */
     void add(CreateProductDto dto);
+
+    /**
+     * 编辑商品，事务。
+     *
+     * <p>只改基本信息与传入的 SKU（带 psid 的更新、不带的新增），
+     * 不会删除已有 SKU，也不会覆盖销量/评分/创建时间这些统计与历史字段。</p>
+     */
+    void update(UpdateProductDto dto);
+
+    /**
+     * 商品上下架，事务。下架会同时从 ES 搜索索引和 AI 向量库中移除该商品。
+     *
+     * @param status 1 上架 2 下架
+     */
+    void updateStatus(Long pid, Integer status);
 
     /**
      * 商品分页：优先读 redis 热点 zset(product:hot) 按热度倒序；热点没数据（首次/刚启动）

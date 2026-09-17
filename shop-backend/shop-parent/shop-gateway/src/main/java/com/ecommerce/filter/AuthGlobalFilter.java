@@ -48,9 +48,11 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
     );
 
     // 前缀白名单：带路径参数的公开接口（如商品详情 /detail/{pid}、商品图 /img/{pid}）
+    // 相似商品推荐也在这里：它挂在公开的商品详情页上，游客也要能看到「猜你喜欢」
     private static final List<String> WHITE_PREFIX_LIST = Arrays.asList(
             "/api/shop/product/detail/",
-            "/api/shop/product/img/"
+            "/api/shop/product/img/",
+            "/api/shop/product/ai/recommend/"
     );
 
     @Override

@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -106,6 +107,7 @@ public class KillActivityServiceImpl implements IKillActivityService {
 
     @Override
     public List<KillActivityVo> list() {
+        HashMap
         List<KillActivity> acts = activityMapper.selectList(new LambdaQueryWrapper<KillActivity>()
                 .orderByDesc(KillActivity::getStartTime)
                 .last("LIMIT 50"));

@@ -63,6 +63,32 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-elasticsearch</artifactId>
         </dependency>
+
+        <!-- ==================== Spring AI（版本由根 pom 的 spring-ai-bom 锁定） ==================== -->
+
+        <!-- DeepSeek：智能客服的对话模型（支持 Function Calling，用于查商品/查库存/查订单） -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-deepseek</artifactId>
+        </dependency>
+
+        <!-- 智谱 AI：只用来做「图片 → 商品详情」的视觉模型（默认 glm-4v-flash，免费） -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-zhipuai</artifactId>
+        </dependency>
+
+        <!-- 本地 ONNX 向量化：智能推荐的 embedding，进程内推理，不需要任何 API Key -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-transformers</artifactId>
+        </dependency>
+
+        <!-- ES 向量库：商品语义召回（新建独立索引，不影响现有 product 全文索引） -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-vector-store-elasticsearch</artifactId>
+        </dependency>
     </dependencies>
 
 </project>

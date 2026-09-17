@@ -29,6 +29,11 @@
         <spring.cloud.version>2025.0.0</spring.cloud.version>
         <spring.cloud.alibaba.version>2025.0.0.0</spring.cloud.alibaba.version>
         <mybatis.puls.version>3.5.10.1</mybatis.puls.version>
+        <!--
+          Spring AI 必须是 1.1.x：2.0.x 已依赖 Spring Boot 4，与本项目的 Boot 3.5.14 不兼容。
+          1.1.x 是官方为 Boot 3.5 提供的最后一个功能线。
+        -->
+        <spring.ai.version>1.1.8</spring.ai.version>
     </properties>
 
     <dependencyManagement>
@@ -44,6 +49,14 @@
                 <groupId>com.alibaba.cloud</groupId>
                 <artifactId>spring-cloud-alibaba-dependencies</artifactId>
                 <version>${spring.cloud.alibaba.version}</version>
+                <scope>import</scope>
+                <type>pom</type>
+            </dependency>
+            <!-- Spring AI：版本由 1.1.x BOM 统一锁定，各模块按需引 starter，不写版本号 -->
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring.ai.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>

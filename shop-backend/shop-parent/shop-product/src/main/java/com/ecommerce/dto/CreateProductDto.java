@@ -12,8 +12,8 @@ import java.util.List;
 /**
  * 新增商品入参（SPU + SKU 列表）
  *
- * <p>由商家在后台一次性提交商品基本信息和它的所有规格(SKU)。
- * 目前没有商家系统，接口先提供出来，数据也可以直接用 SQL 测试数据插入。</p>
+ * <p>由商家在前端「发布商品」页一次性提交商品基本信息和它的所有规格(SKU)。
+ * 商品详情既可以直接手填，也可以用「AI 生成详情」按钮先由图片生成草稿再修改。</p>
  */
 @Data
 public class CreateProductDto {
@@ -32,8 +32,11 @@ public class CreateProductDto {
     @NotNull(message = "请选择商品类目")
     private Long categoryId;
 
-    /** 底价 */
-    @NotNull(message = "请填写商品价格")
+    /**
+     * 底价（最低 SKU 价）。
+     * 前端可以传，但服务端会忽略它，一律按 {@code skus} 里的最低价重新计算 ——
+     * 底价参与搜索排序和列表展示，必须与 SKU 保持一致，不能由前端说了算。
+     */
     private BigDecimal price;
 
     /** 商品图片（七牛key 或 完整URL） */
