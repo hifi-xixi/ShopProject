@@ -107,7 +107,6 @@ public class KillActivityServiceImpl implements IKillActivityService {
 
     @Override
     public List<KillActivityVo> list() {
-        HashMap
         List<KillActivity> acts = activityMapper.selectList(new LambdaQueryWrapper<KillActivity>()
                 .orderByDesc(KillActivity::getStartTime)
                 .last("LIMIT 50"));
