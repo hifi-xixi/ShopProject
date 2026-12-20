@@ -48,12 +48,12 @@ ALIPAY_PRIVATE_KEY=MIICdgIBAjANBgkqhkiG9w0BAQEF...
 ALIPAY_PUBLIC_KEY=MIIBIjANBgkqhkiG9w0BAQEF...
 ```
 
-> 不配置以上环境变量时，`shop-order` 启动会直接报错提示（`AlipayConfig` 启动校验），
-> 避免上线后才发现支付全挂。
+> 不配置以上环境变量时，`shop-order` 仍可启动；支付宝客户端在首次支付调用时才创建，
+> 支付接口会返回明确的业务错误，避免启动被可选的支付能力阻塞。
 
 ### 2. 数据库迁移
 
-执行 `shop-backend/sql/order_add_pay.sql`（幂等）：
+执行 `shop-backend/sql/order_add_pay.sql`（旧库只需执行一次；列已存在时会报 `Duplicate column`，可忽略）：
 给 `t_order` 增加 `pay_status`(0未支付/1支付中/2已支付/3已关闭)、`trade_no`、`pay_time`。
 
 ### 3. 可选配置（application.yml 的 `alipay.*`）

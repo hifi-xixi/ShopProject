@@ -114,8 +114,10 @@ double restock), and publishes `coupon.restore` when a coupon was used.
 
 ## 6. Payment (Alipay sandbox)
 
-- `shop-order` builds a singleton `AlipayClient` from `ALIPAY_*` environment variables. Startup fails
-  fast if the gateway, app id, private key, or Alipay public key is blank.
+- `shop-order` lazily builds a singleton `AlipayClient` from `ALIPAY_*` environment variables on the
+  first payment operation. Missing gateway/app id/private key/Alipay public key does not block
+  startup; payment endpoints return a clear business error and async notifications return `failure`
+  until the credentials are configured.
 - `POST /shop/order/pay/prepay` creates an Alipay page-payment request and returns the form HTML to
   the frontend, which submits it to the sandbox cashier.
 - `POST /shop/order/pay/notify` verifies the signature, checks the trade status and amount, and

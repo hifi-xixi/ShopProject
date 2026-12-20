@@ -83,10 +83,12 @@ Seeded with a three-level tree: 手机 → 智能手机 → 国产手机, 平板
 (default 0), `brand_name` VARCHAR(32), `category_id` BIGINT, `category_name` VARCHAR(32) (denormalized),
 `price` DECIMAL(10,2) (lowest SKU price, recalculated by the service), `img` VARCHAR(256),
 `detail` TEXT, `sales` INT, `rating` DECIMAL(3,1), `status` INT (1 = on sale, 2 = off sale),
-timestamps, `yl1`/`yl2`.
+timestamps, `yl1`/`yl2`; index `(status, category_id, sales, rating)` supports category listing and
+sorting.
 
 **`t_product_stock`** — `psid` PK, `product_id` BIGINT NOT NULL, `stock` INT, `price` DECIMAL(10,2),
-`attrs` JSON (e.g. `{"颜色":"曜石黑","内存":"8+128G"}`), timestamps, `yl1`/`yl2`.
+`attrs` JSON (e.g. `{"颜色":"曜石黑","内存":"8+128G"}`), timestamps, `yl1`/`yl2`; index on
+`product_id`.
 Product 1–6 come with complete SKU combinations in `shop_product.sql`.
 
 **`t_car`** (shopping cart) — `id` PK, `user_id` BIGINT NOT NULL, `psid` BIGINT NOT NULL,
@@ -114,7 +116,8 @@ The cart is Redis-first; this table is the persistence fallback.
 `valid_start`, `valid_end` (snapshot), `use_status` (1 unused, 2 used, 3 void), `order_id`,
 timestamps, `yl1`/`yl2`.
 The unique key `(uid, cid)` is required by the claim flow: it prevents a user from claiming the same
-coupon twice even under concurrent requests.
+coupon twice even under concurrent requests. An additional index on `(use_status, valid_end)` is
+used by coupon cleanup/expiry queries.
 
 Demo rows inserted by `shop_coupon.sql`: id 1 = new-user coupon (auto), id 2 = consecutive-login
 reward coupon, ids 3–6 = manual coupons referenced by `shop_category.sql` when issuing demo coupons
@@ -127,6 +130,8 @@ to `uid=3`.
 `status` (1 pending, 2 confirmed after stock deduction, 3 failed), `pay_status` (0 unpaid, 1 paying,
 2 paid, 3 closed), `trade_no`, `pay_time`, `coupon_id` (references `t_user_coupon.id`),
 `discount_amount`, `restock_status` (0/1 idempotency flag), timestamps, `yl1`/`yl2`.
+`receiver_phone` is `VARCHAR(20)` to match address phone values; indexes on `(uid, pay_status, id)`
+and `(pay_status, update_time)` support user order listing and payment reconciliation.
 
 **`t_order_item`** — `id` PK, `order_id`, `psid`, `product_id`, `product_name`,
 `product_img`, `attrs_text`, `price`, `cnt`, `subtotal`, `create_time`, `yl1`.

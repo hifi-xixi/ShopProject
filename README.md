@@ -115,7 +115,7 @@ All services register in Nacos and the gateway routes by service name. See
 ├── LICENSE                    # Mulan PSL v2
 ├── CONTRIBUTING.md
 ├── .github/                   # CI workflow, issue/PR templates
-├── docs/                      # architecture, database, development, API, troubleshooting
+├── docs/                      # architecture, database, development, API, troubleshooting, local verification
 ├── shop-backend/
 │   ├── pom.xml                # Maven reactor root
 │   ├── .env.example           # backend environment variables (example)
@@ -144,9 +144,9 @@ All services register in Nacos and the gateway routes by service name. See
 - **Maven 3.9+**
 - **Node.js 18+** with npm (verified with Node.js 22 and npm 10)
 - **MySQL 8.0**
-- **Redis** (6+ recommended)
-- **RabbitMQ** (3.x) with the management plugin optional
-- **Nacos** server in standalone mode for service discovery
+- **Redis** (6+ recommended; verified with 8.12.2)
+- **RabbitMQ** 3.x/4.x (verified with 4.4.2; the management plugin is optional)
+- **Nacos** server in standalone mode (verified with 3.0.3)
 - **Elasticsearch 8.x** – optional; when unavailable, product search falls back to MySQL `LIKE`
 - Optional integrations: Alipay sandbox account, Qiniu bucket, DeepSeek API key, Zhipu API key
 
@@ -204,7 +204,7 @@ committed `application.yml` files contain only empty placeholders or safe local 
 | `ES_URIS` | product | default `http://localhost:9200` |
 | `DEEPSEEK_API_KEY` | product | optional; chat returns a clear error when absent |
 | `ZHIPU_API_KEY` | product | optional; image-to-draft returns a clear error when absent |
-| `ALIPAY_GATEWAY`, `ALIPAY_APP_ID`, `ALIPAY_PRIVATE_KEY`, `ALIPAY_PUBLIC_KEY` | order | **required to start `shop-order`** because the Alipay client is validated at startup |
+| `ALIPAY_GATEWAY`, `ALIPAY_APP_ID`, `ALIPAY_PRIVATE_KEY`, `ALIPAY_PUBLIC_KEY` | order | optional; `shop-order` starts without them, and payment endpoints return a clear business error until they are set |
 | `ALIPAY_BASE_URL`, `ALIPAY_FRONT_BASE_URL` | order | public gateway/frontend base URLs used to derive notify/return URLs |
 | `ALIPAY_NOTIFY_URL`, `ALIPAY_RETURN_URL`, `ALIPAY_FRONT_RETURN_URL` | order | optional explicit overrides |
 
@@ -255,7 +255,9 @@ See [docs/database.md](docs/database.md) for the table-by-table reference and le
 1. Start **Nacos** in standalone mode, plus **MySQL**, **Redis**, and **RabbitMQ** (and
    **Elasticsearch** if you want full-text search).
 2. Export the environment variables from `shop-backend/.env.example` (set real values for DB,
-   RabbitMQ, JWT secret, internal token, and Alipay credentials).
+   RabbitMQ, JWT secret, and internal token). Alipay, Qiniu, AI and SMTP credentials are optional
+   for a local run; the related endpoints return clear errors or verification codes can be seeded
+   in Redis for local testing.
 3. Start the services. Either run them from an IDE or use Maven from `shop-backend/`:
 
    ```bash
@@ -287,13 +289,15 @@ The gateway listens on port 80 by default. If port 80 is occupied on your machin
 
 ```bash
 cd shop-backend
-mvn test          # unit tests only; no MySQL/Redis/RabbitMQ/Nacos required
+mvn test          # backend tests; no MySQL/Redis/RabbitMQ/Nacos required
 ```
 
 The test suite covers JWT signing/expiry, password hashing and legacy MD5 migration, gateway
 authentication/injection, user login/register/refresh/password-change flows, coupon internal-token
-checks, order pricing/coupon/ownership rules, and product price recalculation / SKU ownership /
-status changes.
+checks and coupon-center pagination, order pricing/coupon/ownership rules and validation, payment
+behavior when Alipay is unconfigured, product price recalculation / SKU ownership / status changes,
+cart quantity capping, stock deduction/restock idempotency, and MockMvc tests for product/order
+query, validation, and error handling.
 
 Frontend verification:
 
@@ -303,11 +307,15 @@ npm ci
 npm run build
 ```
 
-> **Migration verification status:** backend compiles and packages, backend unit tests pass
-> (35 tests in 7 test classes), and the frontend production build succeeds. End-to-end startup was not exercised in
-> the migration environment because the original private middleware host
-> was unreachable; see Known Limitations and
-> [docs/development.md](docs/development.md).
+> **Verification status:** backend compilation/packaging and all tests pass (56 tests in 13 test
+> classes); the frontend production build succeeds. Local runtime verification with MySQL 8.0.26,
+> Redis 8.12.2, RabbitMQ 4.4.2 + Erlang/OTP 29.2 and Nacos 3.0.3 started all six services, registered
+> them in Nacos, rendered the frontend home/login pages, and passed the gateway API smoke chain:
+> registration/login/refresh/logout, coupon grant via RabbitMQ, coupon claim, product
+> page/detail, Elasticsearch-down search fallback, address, cart, order creation with MQ stock
+> deduction, order pagination and 400/401 handling. Alipay sandbox, SMTP, Qiniu, AI and
+> Elasticsearch itself were not available for end-to-end checks; see
+> [docs/local-verification.md](docs/local-verification.md) and Known Limitations.
 
 ## API Documentation
 
@@ -323,9 +331,14 @@ Response conventions differ by module:
 
 - Elasticsearch, Redis, RabbitMQ, Nacos, and MySQL must be provisioned separately; the repository
   does not ship a Docker Compose file or embedded infrastructure.
-- `shop-order` refuses to start without complete Alipay sandbox credentials
-  (`ALIPAY_APP_ID`, `ALIPAY_PRIVATE_KEY`, `ALIPAY_PUBLIC_KEY`); this is intentional startup
-  validation in the original design.
+- Alipay sandbox integration was verified only up to the "not configured" path. Set
+  `ALIPAY_APP_ID`, `ALIPAY_PRIVATE_KEY`, and `ALIPAY_PUBLIC_KEY` to enable the payment flow;
+  without them `shop-order` still starts and the payment endpoints return a clear business error.
+- Authorization has no admin/merchant role: product management, coupon creation, and flash-sale
+  activity management endpoints require login only. Do not expose them to untrusted users without
+  adding role checks. Login/registration have no rate limiting, order creation has no idempotency
+  token, CORS currently allows any origin, and the refresh cookie is HttpOnly without an explicit
+  production `Secure`/`SameSite` policy; treat these as production-hardening items.
 - The local ONNX embedding model (`bge-small-zh-v1.5`) is **not** bundled. Download
   `onnx/model.onnx` and `tokenizer.json` into
   `shop-product/src/main/resources/onnx/`, or switch `shop.ai.embedding.provider` to `zhipuai`.

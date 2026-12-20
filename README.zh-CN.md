@@ -108,7 +108,7 @@ flowchart LR
 ├── LICENSE                    # 木兰宽松许可证 v2
 ├── CONTRIBUTING.md
 ├── .github/                   # CI 工作流、Issue/PR 模板
-├── docs/                      # 架构、数据库、开发、接口、排错文档
+├── docs/                      # 架构、数据库、开发、接口、排错、本地验证文档
 ├── shop-backend/
 │   ├── pom.xml                # Maven 聚合根
 │   ├── .env.example           # 后端环境变量示例
@@ -137,9 +137,9 @@ flowchart LR
 - **Maven 3.9+**
 - **Node.js 18+** 与 npm（本次验证使用 Node.js 22.22.0、npm 10.9.4）
 - **MySQL 8.0**
-- **Redis**（建议 6+）
-- **RabbitMQ**（3.x）
-- **Nacos**（单机模式即可，用于服务发现）
+- **Redis**（建议 6+；本次验证使用 8.12.2）
+- **RabbitMQ** 3.x/4.x（本次验证使用 4.4.2；管理插件可选）
+- **Nacos**（单机模式即可，用于服务发现；本次验证使用 3.0.3）
 - **Elasticsearch 8.x**（可选；不可用时商品搜索自动降级为数据库 `LIKE` 查询）
 - 可选外部服务：支付宝沙箱、七牛云存储、DeepSeek API Key、智谱 API Key
 
@@ -195,7 +195,7 @@ npm run serve        # http://localhost:8888
 | `ES_URIS` | product | 默认 `http://localhost:9200` |
 | `DEEPSEEK_API_KEY` | product | 可选；未配置时智能客服接口返回明确提示 |
 | `ZHIPU_API_KEY` | product | 可选；未配置时图片生成详情接口返回明确提示 |
-| `ALIPAY_GATEWAY`, `ALIPAY_APP_ID`, `ALIPAY_PRIVATE_KEY`, `ALIPAY_PUBLIC_KEY` | order | **`shop-order` 启动必需**：支付宝客户端在启动时校验配置 |
+| `ALIPAY_GATEWAY`, `ALIPAY_APP_ID`, `ALIPAY_PRIVATE_KEY`, `ALIPAY_PUBLIC_KEY` | order | 可选；`shop-order` 缺少这些配置也能启动，支付接口会返回明确的业务错误 |
 | `ALIPAY_BASE_URL`, `ALIPAY_FRONT_BASE_URL` | order | 公网网关/前端地址，用于派生异步通知与回跳地址 |
 | `ALIPAY_NOTIFY_URL`, `ALIPAY_RETURN_URL`, `ALIPAY_FRONT_RETURN_URL` | order | 可选，显式覆盖派生地址 |
 
@@ -239,7 +239,7 @@ mysql --default-character-set=utf8mb4 -u root -p shop_platform < shop_kill.sql
 ## 启动运行
 
 1. 以单机模式启动 **Nacos**，并启动 **MySQL**、**Redis**、**RabbitMQ**（需要全文检索时再启动 **Elasticsearch**）。
-2. 设置 `shop-backend/.env.example` 中的环境变量（DB、RabbitMQ、JWT secret、内部 token、支付宝等）。
+2. 设置 `shop-backend/.env.example` 中的环境变量（DB、RabbitMQ、JWT secret、内部 token 等）。支付宝、七牛、AI、SMTP 凭据在本地运行时均可选；相关接口会返回明确错误，验证码测试可以临时写入 Redis。
 3. 启动各服务。可以在 IDE 中运行各启动类，也可以在 `shop-backend/` 下使用 Maven：
 
    ```bash
@@ -269,10 +269,10 @@ mysql --default-character-set=utf8mb4 -u root -p shop_platform < shop_kill.sql
 
 ```bash
 cd shop-backend
-mvn test          # 仅运行单元测试，不依赖 MySQL/Redis/RabbitMQ/Nacos
+mvn test          # 后端测试，不依赖 MySQL/Redis/RabbitMQ/Nacos
 ```
 
-测试覆盖：JWT 签发/过期/错误密钥、BCrypt 与历史 MD5 密码校验、网关鉴权与请求头注入、用户登录/注册/刷新/改密流程、优惠券内部凭证校验、订单计价/优惠券/归属校验、商品底价重算/SKU 归属/上下架。
+测试覆盖：JWT 签发/过期/错误密钥、BCrypt 与历史 MD5 密码校验、网关鉴权与请求头注入、用户登录/注册/刷新/改密流程、优惠券内部凭证校验与优惠券中心分页、订单计价/优惠券/归属校验与参数校验、未配置支付宝时的支付行为、商品底价重算/SKU 归属/上下架、购物车数量截断、库存扣减/回补幂等，以及商品/订单查询、参数校验和错误处理的 MockMvc 测试。
 
 前端验证：
 
@@ -282,7 +282,7 @@ npm ci
 npm run build
 ```
 
-> **迁移验证结果：** 后端在 JDK 17.0.21 + Maven 3.9.9 下编译并打包通过，后端 7 个测试类共 35 个单元测试全部通过，前端在 Node.js 22.22.0 + npm 10.9.4 下 `npm ci` 和生产构建通过。由于迁移环境中无法访问原来的私有中间件主机，未进行端到端启动验证；详见“已知限制”和 [docs/development.md](docs/development.md)。
+> **验证结果：** 后端编译/打包和全部测试通过（13 个测试类共 56 个测试）；前端在生产构建通过。使用 MySQL 8.0.26、Redis 8.12.2、RabbitMQ 4.4.2 + Erlang/OTP 29.2、Nacos 3.0.3 进行本地运行验证：六个服务全部启动并注册到 Nacos，前端首页/登录页正常渲染，网关 API 冒烟链路通过，包括注册/登录/刷新/登出、通过 RabbitMQ 发放新人券、领券、商品分页/详情、Elasticsearch 不可用时的搜索降级、地址、购物车、下单及 MQ 库存扣减、订单分页和 400/401 处理。支付宝沙箱、SMTP、七牛、AI 和 Elasticsearch 本身因环境限制未做端到端验证；详见 [docs/local-verification.md](docs/local-verification.md) 和“已知限制”。
 
 ## 接口文档
 
@@ -294,7 +294,8 @@ npm run build
 ## 已知限制
 
 - MySQL、Redis、RabbitMQ、Nacos、Elasticsearch 需要单独部署；仓库不包含 Docker Compose 或内嵌中间件。
-- `shop-order` 缺少完整支付宝沙箱配置（`ALIPAY_APP_ID`、`ALIPAY_PRIVATE_KEY`、`ALIPAY_PUBLIC_KEY`）时会拒绝启动，这是原项目保留的启动校验行为。
+- 支付宝沙箱只验证到“未配置”路径。配置 `ALIPAY_APP_ID`、`ALIPAY_PRIVATE_KEY`、`ALIPAY_PUBLIC_KEY` 后才启用真实支付流程；未配置时 `shop-order` 仍可启动，支付接口会返回明确的业务错误。
+- 账号体系没有管理员/商家角色：商品管理、新增优惠券、秒杀活动管理接口只要求登录。不要在未增加角色校验的情况下对这些接口开放不可信用户。登录/注册没有限流，下单没有幂等令牌，CORS 当前允许任意来源，refresh cookie 为 HttpOnly 但未显式配置生产环境的 `Secure`/`SameSite`；这些都属于上线前需要加固的点。
 - 本地 ONNX 向量模型（`bge-small-zh-v1.5`）**不随仓库分发**。请将 `onnx/model.onnx` 与 `tokenizer.json` 放到 `shop-product/src/main/resources/onnx/`，或将 `shop.ai.embedding.provider` 改为 `zhipuai`。
 - `shop-store`、`shop-admin` 是占位模块，仅有一个示例 `Main` 类。
 - 数据库脚本不是 Flyway/Liquibase 迁移；包含 `DROP TABLE` 的脚本请谨慎使用。

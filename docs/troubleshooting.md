@@ -13,16 +13,17 @@ name the missing property explicitly.
 - Set `JWT_SECRET` to a random string of at least 32 bytes for **every** service.
 - Generate one with `openssl rand -base64 48` and use the same value everywhere.
 
-### `支付宝配置不完整，请检查 ALIPAY_APP_ID / ALIPAY_PRIVATE_KEY / ALIPAY_PUBLIC_KEY`
+### Payment endpoints return `支付宝支付未配置...`
 
-`shop-order` creates its `AlipayClient` bean at startup and refuses incomplete configuration.
+`shop-order` starts even when Alipay credentials are missing; the client is created lazily and
+payment operations fail with a clear business error instead.
 
 - Set `ALIPAY_APP_ID`, `ALIPAY_PRIVATE_KEY`, and `ALIPAY_PUBLIC_KEY` (plus `ALIPAY_GATEWAY` if not
   using the sandbox default).
 - The private key must be the application private key in PKCS8 form **without** `-----BEGIN...`
   headers, and must not contain line breaks.
-- This is intentional fail-fast checking inherited from the original project. If you do not need
-  payments, start the other services; `shop-order` will remain unavailable until configured.
+- If you do not need payments, the other services and the non-payment parts of `shop-order` remain
+  usable; the payment endpoints and async notify path stay unavailable until configured.
 
 ### `Access denied for user 'root'@'localhost'` / `Unknown database 'shop_platform'`
 
@@ -50,6 +51,10 @@ name the missing property explicitly.
   `sh startup.sh -m standalone` on Unix) and verify `NACOS_SERVER_ADDR` (default
   `localhost:8848`).
 - All services must register successfully; if one service is down, gateway routes to it fail.
+- Nacos 3.x (verified with 3.0.3) requires non-empty
+  `nacos.core.auth.server.identity.key` / `.value`, and a valid token secret when admin/console auth
+  is enabled (it is enabled by default); otherwise startup fails with `Empty identity`. Set these in
+  Nacos's `conf/application.properties` and restart.
 
 ### `Port 80 was already in use` or permission denied on Windows
 

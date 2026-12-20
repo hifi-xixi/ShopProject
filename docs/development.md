@@ -25,7 +25,7 @@ Start/provision the following before running the full application:
 | RabbitMQ | coupon/order/stock/vector messages | credentials must be set via env |
 | Nacos | service discovery | standalone mode is enough; default `localhost:8848` |
 | Elasticsearch 8 (optional) | product full-text search and vector index | when unavailable, search falls back to MySQL |
-| Alipay sandbox (required for `shop-order` startup) | payment | app id, private key, Alipay public key |
+| Alipay sandbox (optional) | payment | app id, private key, Alipay public key; `shop-order` starts without them and payment endpoints return a clear error |
 | Qiniu (optional) | image upload | access/secret key + bucket + public CDN domain |
 | DeepSeek / Zhipu (optional) | AI chat / vision draft | API keys |
 | ONNX model files (optional) | local embeddings | not included in the repo |
@@ -78,7 +78,8 @@ export ALIPAY_PUBLIC_KEY='<alipay-public-key>'
 Notes:
 
 - `JWT_SECRET` must be at least 32 bytes; otherwise the service fails at startup.
-- `shop-order` fails at startup if Alipay configuration is incomplete (the client bean validates it).
+- `shop-order` starts with an incomplete/blank Alipay configuration; the client is created lazily and
+  payment endpoints return a clear business error until the credentials are set.
 - RabbitMQ and DB credentials are intentionally empty in the committed YAML; set them explicitly.
 - `shop-coupon` and `shop-user` must share the same `SERVICE_INTERNAL_TOKEN` for the internal grant
   endpoints. When the token is blank, those endpoints reject every request.
@@ -103,8 +104,8 @@ After `mvn package`, each service also produces an executable jar, for example:
 java -jar shop-parent/shop-user/target/shop-user-1.0-SNAPSHOT.jar
 ```
 
-Bring Nacos, MySQL, Redis, and RabbitMQ up first; `shop-order` additionally needs Alipay
-credentials. The gateway listens on port 80.
+Bring Nacos, MySQL, Redis, and RabbitMQ up first. Alipay credentials are optional for starting the
+services; set them to exercise real payment endpoints. The gateway listens on port 80.
 
 ## 4. Frontend setup
 
@@ -132,7 +133,7 @@ cd shop-backend
 mvn test
 ```
 
-The unit-test suite does not require MySQL, Redis, RabbitMQ, Nacos, or Elasticsearch. It covers:
+The test suite does not require MySQL, Redis, RabbitMQ, Nacos, or Elasticsearch. It covers:
 
 - `JwtUtil`: token creation/parsing, wrong-secret and expired tokens, startup validation.
 - `PasswordUtil`: BCrypt hash/verify, legacy MD5 verification and upgrade detection.
@@ -143,9 +144,16 @@ The unit-test suite does not require MySQL, Redis, RabbitMQ, Nacos, or Elasticse
   handling, password change.
 - `CouponController`: internal-token rejection (wrong/missing/blank config) and success path.
 - `OrderServiceImpl`: server-side pricing, address ownership, missing stock, percentage coupon
-  discount and coupon ownership.
+  discount, coupon ownership and concurrent coupon usage guard.
+- `PayServiceImpl`: payment behavior and notify handling when Alipay is not configured.
+- `OrderConsumeServiceImpl`: stock deduction, insufficient-stock rollback path, idempotent skip and
+  restock guard.
+- `CouponServiceImpl`: coupon-center pagination when login-reward and manual coupons are merged.
+- `CarServiceImpl`: cart quantity capping and Redis-empty database fallback.
 - `ProductServiceImpl`: lowest-price recalculation from SKUs, SKU ownership check on update,
   status validation and offline event publishing.
+- `ProductController` / `OrderController` MockMvc tests: query/pagination parameter forwarding,
+  validation messages and unified 400 error handling.
 
 Frontend checks:
 
@@ -194,16 +202,22 @@ The repository is maintained on GitHub (`hifi-xixi/ShopProject`).
 - Because the history was rewritten, commit hashes of the migrated repository differ from the
   original Gitee repository. Do not merge the old history back in without being aware of the
   credentials it contains.
-- Verified in the migration environment:
+- Verified locally (see [local-verification.md](local-verification.md) for versions and commands):
   - backend compiles and packages successfully with JDK 17 / Maven 3.9;
-  - backend unit tests pass (35 tests in 7 test classes);
-  - frontend `npm ci` and `npm run build` succeed with Node.js 22 / npm 10.
-- Not verified in the migration environment:
-  - end-to-end startup and manual browsing, because the original middleware host
-    (a private LAN address in the original configuration) was not reachable and Redis/RabbitMQ/Nacos/Elasticsearch were not installed
-    locally;
-  - payment against the Alipay sandbox and uploads to Qiniu (no credentials were configured);
-  - AI features requiring API keys or the ONNX model files.
+  - backend tests pass (56 tests in 13 test classes) and the frontend `npm ci` / `npm run build`
+    succeed with Node.js 22 / npm 10;
+  - all six services start with MySQL 8, Redis 8.12.2, RabbitMQ 4.4.2 + Erlang/OTP 29.2 and Nacos
+    3.0.3, and register in Nacos;
+  - the gateway passes the core API smoke chain: registration/login/refresh/logout, coupon grant via
+    RabbitMQ, coupon claim, product page/detail, Elasticsearch-down search fallback, address, cart,
+    order creation with MQ stock deduction, order pagination and 400/401 error handling;
+  - the frontend dev server renders the home and login pages in headless Edge.
+- Not verified locally:
+  - real Alipay sandbox notify/query/close (only the clear "not configured" error was checked);
+  - SMTP email delivery (a registration code was seeded into Redis for the smoke test);
+  - Qiniu uploads, DeepSeek/Zhipu AI calls, the local ONNX model, and Elasticsearch-backed search;
+  - the full flash-sale order flow (only the activity list endpoint was checked);
+  - browser UI interactions beyond rendering the home/login pages.
 
 ## 9. Troubleshooting
 
