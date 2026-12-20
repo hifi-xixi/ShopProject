@@ -1,5 +1,7 @@
 # 电商平台
 
+[![CI](https://github.com/hifi-xixi/ShopProject/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/hifi-xixi/ShopProject/actions/workflows/ci.yml)
+
 > 一个基于 **Spring Cloud Alibaba + Vue 2** 的学习型全栈电商项目。
 >
 > GitHub 仓库：<https://github.com/hifi-xixi/ShopProject>
