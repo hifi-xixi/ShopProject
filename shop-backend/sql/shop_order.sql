@@ -1,6 +1,8 @@
 -- =====================================================================
 -- 电商平台 · 订单 建表
 -- 在已有库 shop_platform 中执行（整个文件一次跑完即可）
+-- 说明：本脚本包含当前全部字段，适合全新初始化；老库升级请执行
+--       shop_order_upgrade.sql（优惠券/回补字段）与 order_add_pay.sql（支付字段）。
 -- =====================================================================
 
 -- ---------------------------------------------------------------
@@ -22,6 +24,9 @@ CREATE TABLE t_order (
     pay_status       INT           DEFAULT 0 COMMENT '支付状态：0 未支付 1 支付中 2 已支付 3 已关闭',
     trade_no         VARCHAR(64)   DEFAULT NULL COMMENT '支付宝交易号',
     pay_time         DATETIME      DEFAULT NULL COMMENT '支付完成时间',
+    coupon_id        BIGINT        DEFAULT NULL COMMENT '下单使用的用户券id(t_user_coupon.id)，NULL=未用券',
+    discount_amount  DECIMAL(10,2) DEFAULT 0 COMMENT '优惠券抵扣金额',
+    restock_status   INT           DEFAULT 0 COMMENT '库存回补标记：0 未回补 1 已回补',
     create_time      DATETIME      DEFAULT NULL,
     update_time      DATETIME      DEFAULT NULL,
     yl1              VARCHAR(32),
@@ -49,3 +54,19 @@ CREATE TABLE t_order_item (
     yl1          VARCHAR(32),
     KEY idx_order (order_id)
 ) COMMENT '订单明细';
+
+-- ---------------------------------------------------------------
+-- 3. 事务性发件箱（本地消息表）
+-- ---------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS t_message_record (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键(同时作为 MQ CorrelationData id)',
+    exchange_name   VARCHAR(64)  NOT NULL COMMENT '交换机名',
+    routing_key     VARCHAR(64)  NOT NULL COMMENT '路由键',
+    payload         VARCHAR(512) NOT NULL COMMENT '消息体',
+    status          INT          DEFAULT 0 COMMENT '0 待发送/待确认 1 已确认 2 重试超限失败',
+    retry_count     INT          DEFAULT 0 COMMENT '已重试次数',
+    next_retry_time DATETIME     DEFAULT NULL COMMENT '下次可重试时间',
+    create_time     DATETIME     DEFAULT NULL,
+    update_time     DATETIME     DEFAULT NULL,
+    KEY idx_status_time (status, next_retry_time)
+) COMMENT 'MQ消息本地记录表(事务性发件箱)';
