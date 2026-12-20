@@ -13,6 +13,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+
 /**
  * 优惠券接口
  *
@@ -58,7 +61,13 @@ public class CouponController {
      * 校验内部服务凭证：只有带了正确 X-Internal-Token 的 Feign 调用才放行
      */
     private void checkInternal(String token) {
-        if (token == null || !token.equals(internalToken)) {
+        // 未配置内部凭证时一律拒绝（fail closed），避免空字符串与缺失请求头相互匹配而绕过校验；
+        // 使用常量时间比较，降低逐字节比较带来的时序侧信道风险。
+        if (internalToken == null || internalToken.isBlank()
+                || token == null
+                || !MessageDigest.isEqual(
+                        token.getBytes(StandardCharsets.UTF_8),
+                        internalToken.getBytes(StandardCharsets.UTF_8))) {
             throw new BusinessException("无权限调用内部接口");
         }
     }

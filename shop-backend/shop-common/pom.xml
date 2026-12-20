@@ -24,6 +24,12 @@
             <artifactId>spring-context</artifactId>
         </dependency>
 
+        <!-- BCrypt password hashing (also used for verifying legacy MD5 hashes) -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+        </dependency>
+
         <!-- JWT 三件套：api 编译期用，impl 和 jackson 运行期才用 -->
         <dependency>
             <groupId>io.jsonwebtoken</groupId>

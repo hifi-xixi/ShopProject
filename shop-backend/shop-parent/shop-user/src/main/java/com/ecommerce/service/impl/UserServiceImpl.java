@@ -1,6 +1,5 @@
 package com.ecommerce.service.impl;
 
-import cn.hutool.crypto.SecureUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -11,6 +10,7 @@ import com.ecommerce.exception.BusinessException;
 import com.ecommerce.mapper.UserMapper;
 import com.ecommerce.service.IUserService;
 import com.ecommerce.util.JwtUtil;
+import com.ecommerce.util.PasswordUtil;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,6 +79,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
 
     @Override
     public String register(User user, String mailCode) {
+        if (user.getUpass() == null || user.getUpass().length() < 6) {
+            throw new BusinessException("密码至少6位");
+        }
         // ① 校验邮箱验证码（发邮件时存了 5 分钟）
         String stored = redisTemplate.opsForValue().get("mailCode:" + user.getEmail());
         if (stored == null || !stored.equals(mailCode)) {
@@ -97,8 +100,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
             throw new BusinessException("手机号已被注册");
         }
 
-        // ③ 密码 MD5 加密后入库
-        user.setUpass(SecureUtil.md5(user.getUpass()));
+        // ③ 密码使用 BCrypt 哈希后入库
+        user.setUpass(PasswordUtil.hash(user.getUpass()));
         user.setCreateTime(new Date());
 
         baseMapper.insertUser(user);
@@ -114,11 +117,17 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
 
     @Override
     public Map<String, Object> login(String uname, String upass) {
-        // 数据库存的是 MD5，比对前先加密
-        User user = baseMapper.selectByUnameAndPass(uname, SecureUtil.md5(upass));
-        if (user == null) {
+        // 先按用户名取用户，再用 BCrypt 校验密码（兼容历史 MD5 哈希）
+        User user = baseMapper.selectByUname(uname);
+        if (user == null || !PasswordUtil.matches(upass, user.getUpass())) {
             // 由 Controller 抛 BusinessException → 400，这里返回 null 表示"登录失败"
             return null;
+        }
+        // 历史 MD5 哈希在登录成功后透明升级为 BCrypt
+        if (PasswordUtil.needsUpgrade(user.getUpass())) {
+            update(new LambdaUpdateWrapper<User>()
+                    .eq(User::getUid, user.getUid())
+                    .set(User::getUpass, PasswordUtil.hash(upass)));
         }
 
         // 返回给前端前抹掉密码 hash，避免把密文泄露出去
@@ -155,6 +164,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         }
 
         User user = baseMapper.selectById(Long.valueOf(uid));
+        if (user == null) {
+            return null;
+        }
         // 返回给前端前抹掉密码 hash
         user.setUpass(null);
 
@@ -199,7 +211,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
 
         // ② 两种凭证二选一：原密码正确 或 邮箱验证码正确
         boolean oldOk = oldPass != null && !oldPass.isBlank()
-                && SecureUtil.md5(oldPass).equals(user.getUpass());
+                && PasswordUtil.matches(oldPass, user.getUpass());
 
         boolean codeOk = false;
         if (mailCode != null && !mailCode.isBlank()) {
@@ -218,7 +230,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         // ③ 更新密码
         update(new LambdaUpdateWrapper<User>()
                 .eq(User::getUid, uid)
-                .set(User::getUpass, SecureUtil.md5(newPass)));
+                .set(User::getUpass, PasswordUtil.hash(newPass)));
 
         // ④ 安全考虑：密码已改，让该用户所有 refresh token 失效，强制重新登录
         deleteRefreshTokensByUid(uid);
@@ -280,7 +292,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         // ③ 重置密码
         update(new LambdaUpdateWrapper<User>()
                 .eq(User::getUid, user.getUid())
-                .set(User::getUpass, SecureUtil.md5(newPass)));
+                .set(User::getUpass, PasswordUtil.hash(newPass)));
 
         // ④ 安全考虑：密码已改，让该用户所有 refresh token 失效，强制重新登录
         deleteRefreshTokensByUid(user.getUid());

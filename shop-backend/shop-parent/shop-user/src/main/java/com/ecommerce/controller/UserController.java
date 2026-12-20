@@ -205,11 +205,18 @@ public class UserController {
      */
     @RequestMapping("/getUploadToken")
     public String getUploadToken() {
+        if (isBlank(ak) || isBlank(sk) || isBlank(bucket)) {
+            throw new BusinessException("七牛云存储未配置，请设置 QINIU_ACCESS_KEY / QINIU_SECRET_KEY / QINIU_BUCKET");
+        }
         Auth auth = Auth.create(ak, sk);
         return auth.uploadToken(bucket);
     }
 
     // ==================== Cookie 工具方法 ====================
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
 
     /**
      * 写 refresh cookie：HttpOnly = JS 读不到，防 XSS 偷

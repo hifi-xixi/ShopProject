@@ -9,8 +9,6 @@ public interface UserMapper extends BaseMapper<User> {
 
     User selectByUname(String uname);
 
-    User selectByUnameAndPass(String uname, String upass);
-
     int countByUname(String uname);
 
     int countByEmail(String email);

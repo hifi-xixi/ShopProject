@@ -12,10 +12,6 @@
         SELECT * FROM t_user WHERE uname = #{uname}
     </select>
 
-    <select id="selectByUnameAndPass" resultType="com.ecommerce.entity.User">
-        SELECT * FROM t_user WHERE uname = #{uname} AND upass = #{upass}
-    </select>
-
     <select id="countByUname" resultType="int">
         SELECT COUNT(*) FROM t_user WHERE uname = #{uname}
     </select>
