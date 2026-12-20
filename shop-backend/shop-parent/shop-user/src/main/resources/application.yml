@@ -1,7 +1,7 @@
+# 所有敏感值和环境相关配置均通过环境变量注入，完整列表见 shop-backend/.env.example
 jwt:
   secret: ${JWT_SECRET:}
-  expire: 900000
-
+  expire: ${JWT_EXPIRE:900000}
 
 server:
   port: 8081
@@ -12,38 +12,32 @@ spring:
   cloud:
     nacos:
       discovery:
-        server-addr: localhost:8848
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
       config:
         enabled: false
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/shop_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false
-    username: root
+    url: ${DB_URL:jdbc:mysql://localhost:3306/shop_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false}
+    username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
-
-
-
   data:
     redis:
-      host: localhost
-      port: 6378
-
-  # RabbitMQ（生产消息）：docker 里跑，账号密码都是 rabbit
-  # 开启确认/回执，保证"消息一定能发到 MQ"这一环
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  # RabbitMQ（生产消息）：登录/注册后把发券消息投递给优惠券服务
   rabbitmq:
-    host: localhost
-    port: 5672
-    virtual-host: /
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    virtual-host: ${RABBITMQ_VHOST:/}
     username: ${RABBITMQ_USERNAME:}
     password: ${RABBITMQ_PASSWORD:}
     publisher-confirm-type: correlated   # 交换机收到消息后回 ack/nack 确认（correlated 携带消息id）
     publisher-returns: true              # 队列级别：没找到可投递队列时触发 return 回调
     template:
       mandatory: true                    # 强制开启 return 返回回调
-
   mail:
-    host: smtp.163.com
-    port: 465
+    host: ${MAIL_HOST:smtp.163.com}
+    port: ${MAIL_PORT:465}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
     default-encoding: UTF-8
@@ -59,10 +53,12 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
 
+# 七牛云存储（头像/商品图上传）；未配置时上传凭证接口会返回明确的错误
 qiniu:
   ak: ${QINIU_ACCESS_KEY:}
   sk: ${QINIU_SECRET_KEY:}
-  bucket: ecommerce457
+  bucket: ${QINIU_BUCKET:}
 
+# 服务间内部调用凭证（需与 shop-coupon 保持一致）
 service:
   internal-token: ${SERVICE_INTERNAL_TOKEN:}

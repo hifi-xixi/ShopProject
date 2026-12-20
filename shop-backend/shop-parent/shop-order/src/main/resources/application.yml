@@ -1,6 +1,7 @@
+# 所有敏感值和环境相关配置均通过环境变量注入，完整列表见 shop-backend/.env.example
 jwt:
   secret: ${JWT_SECRET:}
-  expire: 900000
+  expire: ${JWT_EXPIRE:900000}
 
 server:
   port: 8084
@@ -11,24 +12,22 @@ spring:
   cloud:
     nacos:
       discovery:
-        server-addr: localhost:8848
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
       config:
         enabled: false
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/shop_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false
-    username: root
+    url: ${DB_URL:jdbc:mysql://localhost:3306/shop_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false}
+    username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
-
   data:
     redis:
-      host: localhost
-      port: 6378
-
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
   rabbitmq:
-    host: localhost
-    port: 5672
-    virtual-host: /
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    virtual-host: ${RABBITMQ_VHOST:/}
     username: ${RABBITMQ_USERNAME:}
     password: ${RABBITMQ_PASSWORD:}
     publisher-confirm-type: correlated
@@ -44,17 +43,17 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
 
-# ============ 支付宝（沙箱） ============
+# ============ 支付宝（沙箱/生产共用，密钥只从环境变量读取） ============
 alipay:
-  # ===== 公网隧道地址统一收口：natapp 域名/端口变了，只改这两个变量 =====
-  base-url: ${ALIPAY_BASE_URL:http://localhost:80}          # 后端网关公网地址（web 隧道，指向本机 80）
-  front-base-url: ${ALIPAY_FRONT_BASE_URL:http://localhost:8888}    # 前端公网地址（web 隧道，指向本机 8888）
-
+  # 后端网关公网地址（支付异步通知/同步回跳用；本地可用内网穿透把公网域名映射到本机网关 80）
+  base-url: ${ALIPAY_BASE_URL:http://localhost:80}
+  # 前端公网地址（支付完成后的页面回跳）
+  front-base-url: ${ALIPAY_FRONT_BASE_URL:http://localhost:8888}
   gateway: ${ALIPAY_GATEWAY:https://openapi-sandbox.dl.alipaydev.com/gateway.do}
   app-id: ${ALIPAY_APP_ID:}
-  # 应用私钥（第二段），默认值不带引号
+  # 应用私钥（PKCS8，无头尾），必须通过环境变量提供
   private-key: ${ALIPAY_PRIVATE_KEY:}
-  # 支付宝公钥（第三段），同样去掉引号
+  # 支付宝公钥（无头尾），必须通过环境变量提供
   alipay-public-key: ${ALIPAY_PUBLIC_KEY:}
   sign-type: RSA2
   charset: utf-8

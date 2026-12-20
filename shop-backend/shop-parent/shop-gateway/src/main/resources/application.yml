@@ -1,22 +1,20 @@
+# 所有敏感值和环境相关配置均通过环境变量注入，完整列表见 shop-backend/.env.example
 jwt:
   secret: ${JWT_SECRET:}
-  expire: 900000
-
+  expire: ${JWT_EXPIRE:900000}
 
 server:
   port: 80
 
 spring:
-
   application:
     name: shop-gateway
   cloud:
     nacos:
       discovery:
-        server-addr: localhost:8848
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
       config:
         enabled: false
-
     gateway:
       routes:
         - id: shop-user
@@ -75,4 +73,3 @@ spring:
                     allowedMethods: "*"
                     allowedHeaders: "*"
                     allowCredentials: true
-

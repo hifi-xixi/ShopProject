@@ -1,18 +1,16 @@
 // ===== 前端公共配置 =====
 // ============================================================
-// 前后端公网地址统一收口在这里：
-// 以后 natapp 隧道域名/端口变了，只需要改下面两个变量，其余不用动
+// 所有环境相关配置都从 .env 文件读取（VUE_APP_* 前缀，示例见 shop-frontend/.env.example）
+// 修改 .env 后需要重新执行 npm run serve / npm run build 才会生效
 // ============================================================
 
-// 后端公网地址（natapp web/HTTP 隧道，指向本机网关 80）。
-// ⚠️ 必须是 web 类型隧道，TCP 隧道不转发 HTTP 请求（会报"禁止WEB访问"）。
-// 例：'http://xxxx.natappfree.cc'
-export const BACKEND_BASE_URL = 'http://localhost:80'
+// 后端网关地址（本地默认 http://localhost:80，对应 shop-gateway 的 80 端口）
+// 例：VUE_APP_BACKEND_BASE_URL=http://xxxx.natappfree.cc
+export const BACKEND_BASE_URL = process.env.VUE_APP_BACKEND_BASE_URL || 'http://localhost:80'
 
-// 前端自身公网地址（natapp web/HTTP 隧道，指向本机前端 devServer 8888）。
-// 主要用于后端支付宝支付完成后的回跳地址，前端自身一般用不到。
-// 例：'http://yyyy.natappfree.cc'
-export const FRONTEND_BASE_URL = 'http://localhost:8888'
+// 前端自身公网地址（主要用于支付宝支付完成后的回跳地址，前端自身一般用不到）
+// 例：VUE_APP_FRONTEND_BASE_URL=http://yyyy.natappfree.cc
+export const FRONTEND_BASE_URL = process.env.VUE_APP_FRONTEND_BASE_URL || ''
 
 // ---- 以下由 BACKEND_BASE_URL 派生，不用手改 ----
 
@@ -33,8 +31,9 @@ export const ORDER_BASE_URL = BACKEND_BASE_URL + '/api/shop/order'
 export const KILL_BASE_URL = BACKEND_BASE_URL + '/api/shop/kill'
 
 // 七牛云存储空间的绑定域名（七牛控制台-空间-域名里找）
-// 上传到七牛后图片的访问地址 = OSS_DOMAIN + '/' + key，改成你自己的域名
-export const OSS_DOMAIN = 'http://example.com'
+// 上传到七牛后图片的访问地址 = OSS_DOMAIN + '/' + key
+// 例：VUE_APP_OSS_DOMAIN=https://your-qiniu-domain.example.com
+export const OSS_DOMAIN = process.env.VUE_APP_OSS_DOMAIN || ''
 
 // 由存储 key 拼出图片完整访问地址
 // 逐段 encodeURIComponent：key 里万一有中文/空格也能正确访问（"/"分隔符保留）
