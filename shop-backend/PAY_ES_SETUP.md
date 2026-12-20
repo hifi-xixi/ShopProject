@@ -8,8 +8,8 @@
 
 ### 1. 前置条件
 
-- 一台可访问的 Elasticsearch **8.x** 服务（默认连接 `localhost:9200`，在
-  `shop-product/src/main/resources/application.yml` 的 `spring.elasticsearch.uris` 修改）。
+- 一台可访问的 Elasticsearch **8.x** 服务（默认连接 `localhost:9200`，可通过 `ES_URIS` 环境变量
+  或 `shop-product/src/main/resources/application.yml` 的 `spring.elasticsearch.uris` 修改）。
 - 生产环境强烈建议给 ES 安装 **ik 中文分词插件**，并把
   `ProductDocument` 里 `pname / subName / detail` 字段的 `@Field` 增加
   `analyzer = "ik_max_word"`，中文搜索更准（无插件时用默认 standard 分词也能跑）。
@@ -61,9 +61,9 @@ ALIPAY_PUBLIC_KEY=MIIBIjANBgkqhkiG9w0BAQEF...
 | 配置 | 默认值 | 说明 |
 | ---- | ---- | ---- |
 | `alipay.gateway` | 沙箱网关 | 生产换成 `https://openapi.alipay.com/gateway.do` |
-| `alipay.notify-url` | `http://localhost:80/api/shop/order/pay/notify` | 异步通知地址，**必须公网可达** |
-| `alipay.return-url` | `http://localhost:80/api/shop/order/pay/return` | 同步回跳（走网关 80） |
-| `alipay.front-return-url` | `http://localhost:8080` | return 验签后重定向的前端地址 |
+| `alipay.notify-url` | `${ALIPAY_BASE_URL}/api/shop/order/pay/notify`（默认 `http://localhost:80/...`） | 异步通知地址，**必须公网可达**；可用 `ALIPAY_NOTIFY_URL` 覆盖 |
+| `alipay.return-url` | `${ALIPAY_BASE_URL}/api/shop/order/pay/return` | 同步回跳（走网关 80）；可用 `ALIPAY_RETURN_URL` 覆盖 |
+| `alipay.front-return-url` | `${ALIPAY_FRONT_BASE_URL}`（默认 `http://localhost:8888`） | return 验签后重定向的前端地址；可用 `ALIPAY_FRONT_RETURN_URL` 覆盖 |
 
 - **异步通知收不到**：支付宝服务器回调是服务端到服务端，`localhost` 收不到。
   开发联调用内网穿透（natapp/ngrok）把公网域名映射到本机网关 80 端口，
