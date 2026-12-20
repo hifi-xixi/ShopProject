@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page lists common problems encountered while configuring, building, and running 电商平台.
+This page lists common problems encountered while configuring, building, and running E-commerce Platform.
 Always start by reading the startup log of the failing service — Spring Boot/Binding errors usually
 name the missing property explicitly.
 

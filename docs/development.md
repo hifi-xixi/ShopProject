@@ -1,6 +1,6 @@
 # Development Guide
 
-This guide explains how to set up, run, test, and contribute to 电商平台 locally.
+This guide explains how to set up, run, test, and contribute to E-commerce Platform locally.
 
 ## 1. Verified toolchain
 
@@ -185,7 +185,7 @@ npm run build
 
 ## 8. Migration notes and verification status
 
-The repository was migrated from Gitee (`syxtqj/电商平台`) to GitHub (`hifi-xixi/ShopProject`).
+The repository is maintained on GitHub (`hifi-xixi/ShopProject`).
 
 - The original Git history contained hard-coded real credentials (mail password, Qiniu keys,
   Alipay sandbox keys, internal token, JWT secret). All of them were removed from the current tree

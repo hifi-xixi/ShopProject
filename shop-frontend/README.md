@@ -1,6 +1,6 @@
 # shop-frontend
 
-Vue 2 single-page application for 电商平台. See the [root README](../README.md) and
+Vue 2 single-page application for E-commerce Platform. See the [root README](../README.md) and
 [development guide](../docs/development.md) for the full project setup.
 
 ## Requirements

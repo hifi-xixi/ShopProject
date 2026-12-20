@@ -44,7 +44,7 @@
       <!-- ② 基本信息 -->
       <div class="form-row">
         <label>商品名称 <i class="req">*</i></label>
-        <input v-model="form.pname" class="input" maxlength="64" placeholder="如：平台 无线蓝牙耳机 Pro" />
+        <input v-model="form.pname" class="input" maxlength="64" placeholder="如：无线蓝牙耳机 Pro" />
       </div>
 
       <div class="form-row">
@@ -55,7 +55,7 @@
       <div class="form-row two-col">
         <div>
           <label>品牌</label>
-          <input v-model="form.brandName" class="input" maxlength="32" placeholder="如：平台" />
+          <input v-model="form.brandName" class="input" maxlength="32" placeholder="如：平台自营" />
         </div>
         <div>
           <label>类目 <i class="req">*</i></label>

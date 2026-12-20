@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how the modules of 电商平台 cooperate at runtime. For a quick overview
+This document describes how the modules of E-commerce Platform cooperate at runtime. For a quick overview
 see the diagram in [README.md](../README.md); for tables see [database.md](database.md).
 
 ## 1. Service topology

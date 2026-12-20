@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem with 电商平台
+about: Report a problem with E-commerce Platform
 title: "[Bug] "
 labels: bug
 assignees: ''

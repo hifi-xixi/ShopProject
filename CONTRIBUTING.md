@@ -1,6 +1,6 @@
-# Contributing to 电商平台
+# Contributing to E-commerce Platform
 
-Thank you for your interest in improving 电商平台! This is a learning-oriented project, so clear,
+Thank you for your interest in improving E-commerce Platform! This is a learning-oriented project, so clear,
 focused, and well-explained contributions are especially valuable.
 
 ## Reporting issues

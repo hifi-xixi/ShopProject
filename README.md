@@ -1,13 +1,12 @@
-# 电商平台
+# 电商平台 (E-commerce Platform)
 
 > A learning-oriented, full-stack e-commerce project built with **Spring Cloud Alibaba** and **Vue 2**.
 >
 > GitHub repository: <https://github.com/hifi-xixi/ShopProject>
-> Originally developed on Gitee: <https://github.com/hifi-xixi/ShopProject>
 
 ## Introduction
 
-电商平台 ("电商平台") is a microservice e-commerce demo that covers the main shopping journey:
+电商平台 (E-commerce Platform) is a microservice e-commerce demo that covers the main shopping journey:
 account registration and login, product browsing and search, shopping cart, coupons, order
 placement, sandbox payments, flash sales, and optional AI features (customer-service chat,
 image-to-product-draft, and semantic recommendations).

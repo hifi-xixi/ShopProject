@@ -1,15 +1,14 @@
-# 电商平台（电商平台）
+# 电商平台
 
 > 一个基于 **Spring Cloud Alibaba + Vue 2** 的学习型全栈电商项目。
 >
 > GitHub 仓库：<https://github.com/hifi-xixi/ShopProject>
-> 原 Gitee 仓库：<https://github.com/hifi-xixi/ShopProject>
 
 [English README](README.md) | 简体中文
 
 ## 项目简介
 
-电商平台（电商平台）是一个微服务电商演示项目，覆盖了较完整的购物主流程：注册登录、商品浏览与搜索、购物车、优惠券、下单、沙箱支付、秒杀，以及可选的 AI 能力（智能客服、图片生成商品详情草稿、语义推荐）。
+电商平台是一个微服务电商演示项目，覆盖了较完整的购物主流程：注册登录、商品浏览与搜索、购物车、优惠券、下单、沙箱支付、秒杀，以及可选的 AI 能力（智能客服、图片生成商品详情草稿、语义推荐）。
 
 项目规模刻意保持精简，便于阅读和学习，同时演示了网关统一鉴权、JWT 双 token 与 refresh token 轮换、Redis 分布式锁、RabbitMQ 事务性发件箱、Elasticsearch 检索（不可用时降级数据库）、环境变量化配置等常见工程实践。
 

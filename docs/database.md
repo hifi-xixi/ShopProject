@@ -1,6 +1,6 @@
 # Database Guide
 
-电商平台 stores all persistent business data in a single MySQL database, `shop_platform`
+E-commerce Platform stores all persistent business data in a single MySQL database, `shop_platform`
 (`utf8mb4`). Connection settings are supplied through `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`.
 No credentials are committed to the repository.
 
