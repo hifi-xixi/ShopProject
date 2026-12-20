@@ -17,7 +17,7 @@ CREATE TABLE t_order (
     uid              BIGINT        NOT NULL COMMENT '下单用户id',
     address_id       BIGINT        DEFAULT NULL COMMENT '收货地址id',
     receiver_name    VARCHAR(32)   DEFAULT NULL COMMENT '收货人姓名(快照)',
-    receiver_phone   CHAR(11)      DEFAULT NULL COMMENT '收货人电话(快照)',
+    receiver_phone   VARCHAR(20)   DEFAULT NULL COMMENT '收货人电话(快照)',
     receiver_address VARCHAR(256)  DEFAULT NULL COMMENT '完整收货地址(快照)',
     total_amount     DECIMAL(10,2) DEFAULT 0 COMMENT '订单总金额',
     status           INT           DEFAULT 1 COMMENT '1 待处理 2 已确认(库存扣减完成) 3 下单失败(库存不足)',
@@ -32,7 +32,9 @@ CREATE TABLE t_order (
     yl1              VARCHAR(32),
     yl2              VARCHAR(32),
     UNIQUE KEY uk_order_no (order_no),
-    KEY idx_uid (uid)
+    KEY idx_uid (uid),
+    KEY idx_uid_pay (uid, pay_status, id),
+    KEY idx_pay_update (pay_status, update_time)
 ) COMMENT '订单';
 
 -- ---------------------------------------------------------------

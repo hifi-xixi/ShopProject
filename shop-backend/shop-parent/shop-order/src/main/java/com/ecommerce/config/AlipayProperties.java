@@ -34,6 +34,18 @@ public class AlipayProperties {
     /** return 接口验签后重定向的前端地址 */
     private String frontReturnUrl;
 
+    /**
+     * 是否配置了可用的支付宝参数。
+     * 未配置时订单服务仍可启动，但支付相关操作会返回明确的业务错误。
+     */
+    public boolean isConfigured() {
+        return hasText(gateway) && hasText(appId) && hasText(privateKey) && hasText(alipayPublicKey);
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
     public String getGateway() {
         return gateway;
     }

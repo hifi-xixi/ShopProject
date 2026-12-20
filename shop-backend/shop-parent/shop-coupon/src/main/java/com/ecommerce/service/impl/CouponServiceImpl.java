@@ -88,8 +88,58 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
 
     @Override
     public IPage<CouponVo> center(int page, int size, Long uid) {
+        if (page < 1) {
+            page = 1;
+        }
+        if (size < 1 || size > 100) {
+            size = 10;
+        }
         Date now = new Date();
-        Page<Coupon> p = page(new Page<>(page, size), new LambdaQueryWrapper<Coupon>()
+        // 连续登录奖励券固定排在列表最前面，并计入总数；手动券随后按 cid 倒序。
+        // 两类券合并成一个逻辑列表后再按页切片，避免第一页超长、翻页重复/漏项。
+        List<CouponVo> rewardVos = loginRewardCoupons(uid);
+        long rewardCount = rewardVos.size();
+        long manualTotal = countManualCoupons(now);
+        long total = manualTotal + rewardCount;
+        long start = (long) (page - 1) * size;
+        long end = Math.min(total, start + size);
+
+        long manualStart = Math.max(0, start - rewardCount);
+        long manualEnd = Math.min(manualTotal, end - rewardCount);
+        List<CouponVo> manualVos = Collections.emptyList();
+        if (manualEnd > manualStart) {
+            manualVos = manualCoupons(now, manualStart, manualEnd - manualStart)
+                    .stream().map(this::toVo).toList();
+        }
+
+        List<CouponVo> records = new ArrayList<>();
+        for (long logicalIndex = start; logicalIndex < end; logicalIndex++) {
+            if (logicalIndex < rewardCount) {
+                records.add(rewardVos.get((int) logicalIndex));
+            } else {
+                int localIndex = (int) (logicalIndex - rewardCount - manualStart);
+                records.add(manualVos.get(localIndex));
+            }
+        }
+
+        Page<CouponVo> result = new Page<>(page, size, total);
+        result.setRecords(records);
+        return result;
+    }
+
+    private long countManualCoupons(Date now) {
+        Long count = couponMapper.selectCount(manualCouponWrapper(now));
+        return count == null ? 0 : count;
+    }
+
+    private List<Coupon> manualCoupons(Date now, long offset, long limit) {
+        return couponMapper.selectList(manualCouponWrapper(now)
+                .orderByDesc(Coupon::getCid)
+                .last("LIMIT " + offset + ", " + limit));
+    }
+
+    private LambdaQueryWrapper<Coupon> manualCouponWrapper(Date now) {
+        return new LambdaQueryWrapper<Coupon>()
                 // 只展示"手动获取"且上架的券
                 .eq(Coupon::getGrantType, 2)
                 .eq(Coupon::getStatus, 1)
@@ -97,22 +147,7 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
                 // 只排除已彻底结束(valid_end < now)的固定时间段券
                 .and(w -> w.eq(Coupon::getValidType, 2)
                         .or(o -> o.isNull(Coupon::getValidType))
-                        .or(o -> o.eq(Coupon::getValidType, 1).ge(Coupon::getValidEnd, now)))
-                .orderByDesc(Coupon::getCid));
-
-        // 实体转 VO：把内部字段藏起来，补一个 remaining（剩余可领）
-        List<CouponVo> vos = p.getRecords().stream().map(this::toVo).toList();
-
-        // 第一页永远把"连续登录奖励券"放在最前面（未登录也展示，只是不可领）
-        if (p.getCurrent() == 1) {
-            List<CouponVo> all = new ArrayList<>(loginRewardCoupons(uid));
-            all.addAll(vos);
-            vos = all;
-        }
-
-        Page<CouponVo> result = new Page<>(p.getCurrent(), p.getSize(), p.getTotal());
-        result.setRecords(vos);
-        return result;
+                        .or(o -> o.eq(Coupon::getValidType, 1).ge(Coupon::getValidEnd, now)));
     }
 
     /**
@@ -158,6 +193,12 @@ public class CouponServiceImpl extends ServiceImpl<CouponMapper, Coupon> impleme
 
     @Override
     public IPage<UserCouponVo> myCoupons(Long uid, int page, int size) {
+        if (page < 1) {
+            page = 1;
+        }
+        if (size < 1 || size > 100) {
+            size = 10;
+        }
         Page<UserCoupon> p = userCouponMapper.selectPage(new Page<>(page, size),
                 new LambdaQueryWrapper<UserCoupon>()
                         .eq(UserCoupon::getUid, uid)

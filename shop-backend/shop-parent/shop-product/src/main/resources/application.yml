@@ -50,6 +50,7 @@ spring:
     model:
       chat: deepseek        # 智能客服走 DeepSeek；智谱的 ChatModel 不自动装配，由 AiConfig 手写（视觉用）
       embedding: none       # 向量模型在 AiConfig 手写 —— 为了 @Lazy，避免启动时下载模型把服务卡死
+      image: none           # 智谱视觉模型由 AiConfig 按需创建；关闭自动装配，缺 ZHIPU_API_KEY 也能启动
     vectorstore:
       type: none            # ES 向量库同样手写（原因同上）
     deepseek:

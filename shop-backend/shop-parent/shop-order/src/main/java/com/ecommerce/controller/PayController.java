@@ -78,6 +78,10 @@ public class PayController {
      */
     @GetMapping("/return")
     public void returnPage(@RequestParam Map<String, String> params, HttpServletResponse response) throws IOException {
+        if (!props.isConfigured()) {
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST, "支付宝支付未配置");
+            return;
+        }
         try {
             boolean signOk = AlipaySignature.rsaCheckV1(params, props.getAlipayPublicKey(),
                     props.getCharset(), props.getSignType());

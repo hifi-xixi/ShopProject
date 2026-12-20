@@ -135,7 +135,6 @@ public class KillServiceImpl implements IKillService {
         // ④ DB 落单（事务内）
         try {
             if (killStockMapper.decStock(activityId, cnt) == 0) {
-                rollbackRedisStock(activityId, uid, cnt);
                 throw new BusinessException("手慢了，秒杀库存已抢完");
             }
 

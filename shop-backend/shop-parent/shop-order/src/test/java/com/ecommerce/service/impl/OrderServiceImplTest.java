@@ -185,6 +185,7 @@ class OrderServiceImplTest {
         when(addressMapper.selectById(31L)).thenReturn(address(41L));
         when(userCouponMapper.selectById(61L)).thenReturn(userCoupon);
         when(couponMapper.selectById(71L)).thenReturn(coupon);
+        when(userCouponMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class))).thenReturn(1);
         when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
             Order inserted = invocation.getArgument(0);
             inserted.setId(51L);
@@ -211,6 +212,33 @@ class OrderServiceImplTest {
         when(productMapper.selectById(21L)).thenReturn(product());
         when(addressMapper.selectById(31L)).thenReturn(address(41L));
         when(userCouponMapper.selectById(61L)).thenReturn(userCoupon);
+
+        assertThrows(BusinessException.class, () -> orderService.createOrder(41L, orderDto(61L)));
+
+        verify(orderMapper, never()).insert(any(Order.class));
+        verifyNoInteractions(mqSender);
+    }
+
+    @Test
+    void createOrderRejectsCouponAlreadyClaimedByConcurrentOrder() {
+        UserCoupon userCoupon = new UserCoupon();
+        userCoupon.setId(61L);
+        userCoupon.setUid(41L);
+        userCoupon.setCid(71L);
+        userCoupon.setUseStatus(1);
+        Coupon coupon = new Coupon();
+        coupon.setCid(71L);
+        coupon.setCouponType(3);
+        coupon.setDiscountValue(new BigDecimal("90"));
+        coupon.setStatus(1);
+
+        when(stockMapper.selectById(11L)).thenReturn(stock());
+        when(productMapper.selectById(21L)).thenReturn(product());
+        when(addressMapper.selectById(31L)).thenReturn(address(41L));
+        when(userCouponMapper.selectById(61L)).thenReturn(userCoupon);
+        when(couponMapper.selectById(71L)).thenReturn(coupon);
+        when(userCouponMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class)))
+                .thenReturn(0);
 
         assertThrows(BusinessException.class, () -> orderService.createOrder(41L, orderDto(61L)));
 

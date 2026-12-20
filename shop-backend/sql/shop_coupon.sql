@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS t_user_coupon (
     yl1         VARCHAR(32),
     yl2         VARCHAR(32),
     UNIQUE KEY uk_uid_cid (uid, cid),
-    KEY idx_uid (uid)
+    KEY idx_status_end (use_status, valid_end)
 ) COMMENT '用户持有的优惠券';
 
 -- ---------------------------------------------------------------

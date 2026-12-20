@@ -39,7 +39,8 @@ CREATE TABLE t_product (
     create_time   DATETIME        DEFAULT NULL,
     update_time   DATETIME        DEFAULT NULL,
     yl1           VARCHAR(32),
-    yl2           VARCHAR(32)
+    yl2           VARCHAR(32),
+    KEY idx_status_category_sales (status, category_id, sales, rating)
 ) COMMENT '商品SPU';
 
 -- ---------------------------------------------------------------
@@ -55,7 +56,8 @@ CREATE TABLE t_product_stock (
     create_time DATETIME       DEFAULT NULL,
     update_time DATETIME       DEFAULT NULL,
     yl1         VARCHAR(32),
-    yl2         VARCHAR(32)
+    yl2         VARCHAR(32),
+    KEY idx_product_id (product_id)
 ) COMMENT '商品SKU';
 
 -- ---------------------------------------------------------------

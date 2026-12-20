@@ -46,7 +46,7 @@ CREATE TABLE t_kill_order (
     pay_type        INT           DEFAULT NULL COMMENT '支付方式(预留)',
     pay_no          VARCHAR(64)   DEFAULT NULL COMMENT '支付流水号(预留)',
     receive_name    VARCHAR(32)   DEFAULT NULL COMMENT '收货人(快照)',
-    receive_phone   CHAR(11)      DEFAULT NULL COMMENT '收货电话(快照)',
+    receive_phone   VARCHAR(20)   DEFAULT NULL COMMENT '收货电话(快照)',
     receive_address VARCHAR(256)  DEFAULT NULL COMMENT '收货地址(快照)',
     coupon_id       BIGINT        DEFAULT NULL COMMENT '使用的用户券id(t_user_coupon.id，预留)',
     create_time     DATETIME      DEFAULT NULL,

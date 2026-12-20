@@ -2,6 +2,7 @@ package com.ecommerce.service.impl;
 
 import com.alipay.api.AlipayClient;
 import com.alipay.api.AlipayConstants;
+import com.alipay.api.DefaultAlipayClient;
 import com.alipay.api.domain.AlipayTradeCloseModel;
 import com.alipay.api.domain.AlipayTradePagePayModel;
 import com.alipay.api.domain.AlipayTradeQueryModel;
@@ -47,17 +48,38 @@ import java.util.Map;
 @Service
 public class PayServiceImpl implements IPayService {
 
-    private final AlipayClient alipayClient;
     private final AlipayProperties props;
     private final OrderMapper orderMapper;
     private final IOrderService orderService;
+    private volatile AlipayClient alipayClient;
 
-    public PayServiceImpl(AlipayClient alipayClient, AlipayProperties props, OrderMapper orderMapper,
+    public PayServiceImpl(AlipayProperties props, OrderMapper orderMapper,
                           IOrderService orderService) {
-        this.alipayClient = alipayClient;
         this.props = props;
         this.orderMapper = orderMapper;
         this.orderService = orderService;
+    }
+
+    /**
+     * 惰性获取支付宝客户端；未配置凭据时抛出可读的业务错误，而不是阻止服务启动。
+     */
+    private AlipayClient client() {
+        AlipayClient current = alipayClient;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            if (alipayClient == null) {
+                if (!props.isConfigured()) {
+                    throw new BusinessException(
+                            "支付宝支付未配置，请设置 ALIPAY_APP_ID、ALIPAY_PRIVATE_KEY、ALIPAY_PUBLIC_KEY 环境变量");
+                }
+                alipayClient = new DefaultAlipayClient(
+                        props.getGateway(), props.getAppId(), props.getPrivateKey(), "json",
+                        props.getCharset(), props.getAlipayPublicKey(), props.getSignType());
+            }
+            return alipayClient;
+        }
     }
 
     /** 支付中宽限期：下单后这段时间内不打扰（异步通知正常几秒内到达），避免与通知竞争 */
@@ -98,17 +120,21 @@ public class PayServiceImpl implements IPayService {
         request.setBizModel(model);
 
         try {
-            AlipayTradePagePayResponse response = alipayClient.pageExecute(request);
+            AlipayTradePagePayResponse response = client().pageExecute(request);
             if (!response.isSuccess()) {
                 log.error("发起支付宝支付失败：orderNo={}，subCode={}，subMsg={}",
                         orderNo, response.getSubCode(), response.getSubMsg());
                 throw new BusinessException("发起支付失败：" + (response.getSubMsg() == null ? "请稍后再试" : response.getSubMsg()));
             }
             // 标记支付中（表单已生成，用户即将跳转收银台）
-            orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+            int rows = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
                     .eq(Order::getId, order.getId())
+                    .and(w -> w.isNull(Order::getPayStatus).or().in(Order::getPayStatus, 0, 1))
                     .set(Order::getPayStatus, 1)
                     .set(Order::getUpdateTime, new Date()));
+            if (rows == 0) {
+                throw new BusinessException("订单状态已变化，请刷新后重试");
+            }
             return response.getBody();
         } catch (BusinessException e) {
             throw e;
@@ -121,6 +147,10 @@ public class PayServiceImpl implements IPayService {
     @Override
     public String handleNotify(Map<String, String> params) {
         if (params == null || params.isEmpty()) {
+            return "failure";
+        }
+        if (!props.isConfigured()) {
+            log.warn("支付宝支付未配置，忽略异步通知");
             return "failure";
         }
         try {
@@ -178,12 +208,17 @@ public class PayServiceImpl implements IPayService {
             }
 
             // ⑦ 落库支付成功
-            orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+            int rows = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
                     .eq(Order::getId, order.getId())
+                    .and(w -> w.isNull(Order::getPayStatus).or().ne(Order::getPayStatus, 3))
                     .set(Order::getPayStatus, 2)
                     .set(Order::getTradeNo, tradeNo)
                     .set(Order::getPayTime, new Date())
                     .set(Order::getUpdateTime, new Date()));
+            if (rows == 0) {
+                log.warn("支付宝支付成功但订单已关闭或状态已变化，忽略更新：orderNo={}", outTradeNo);
+                return "success";
+            }
             log.info("支付宝支付成功回调：orderNo={}，tradeNo={}，amount={}", outTradeNo, tradeNo, totalAmount);
             return "success";
         } catch (Exception e) {
@@ -212,25 +247,33 @@ public class PayServiceImpl implements IPayService {
         model.setOutTradeNo(order.getOrderNo());
         request.setBizModel(model);
         try {
-            AlipayTradeQueryResponse response = alipayClient.execute(request);
+            AlipayTradeQueryResponse response = client().execute(request);
             if (response.isSuccess() && "TRADE_SUCCESS".equals(response.getTradeStatus())) {
                 orderMapper.update(null, new LambdaUpdateWrapper<Order>()
                         .eq(Order::getId, order.getId())
+                        .and(w -> w.isNull(Order::getPayStatus).or().ne(Order::getPayStatus, 3))
                         .set(Order::getPayStatus, 2)
                         .set(Order::getTradeNo, response.getTradeNo())
                         .set(Order::getPayTime, new Date())
                         .set(Order::getUpdateTime, new Date()));
-                result.put("payStatus", 2);
-                result.put("payStatusText", "已支付");
+                Order latest = orderMapper.selectById(order.getId());
+                int latestStatus = latest == null || latest.getPayStatus() == null ? 0 : latest.getPayStatus();
+                result.put("payStatus", latestStatus);
+                result.put("payStatusText", payStatusText(latestStatus));
             } else if (response.isSuccess() && "TRADE_CLOSED".equals(response.getTradeStatus())) {
                 orderMapper.update(null, new LambdaUpdateWrapper<Order>()
                         .eq(Order::getId, order.getId())
+                        .and(w -> w.isNull(Order::getPayStatus).or().in(Order::getPayStatus, 0, 1))
                         .set(Order::getPayStatus, 3)
                         .set(Order::getUpdateTime, new Date()));
-                result.put("payStatus", 3);
-                result.put("payStatusText", "已关闭");
+                Order latest = orderMapper.selectById(order.getId());
+                int latestStatus = latest == null || latest.getPayStatus() == null ? 0 : latest.getPayStatus();
+                result.put("payStatus", latestStatus);
+                result.put("payStatusText", payStatusText(latestStatus));
             }
             // WAIT_BUYER_PAY 等保持"支付中"
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             log.error("支付宝主动查询失败 orderNo={}", orderNo, e);
             throw new BusinessException("支付状态查询失败，请稍后再试");
@@ -282,7 +325,7 @@ public class PayServiceImpl implements IPayService {
             AlipayTradeQueryModel model = new AlipayTradeQueryModel();
             model.setOutTradeNo(order.getOrderNo());
             request.setBizModel(model);
-            AlipayTradeQueryResponse response = alipayClient.execute(request);
+            AlipayTradeQueryResponse response = client().execute(request);
 
             // 交易不存在（prepay 生成了表单但支付宝侧没有实际交易）→ 本地关单
             if (!response.isSuccess()) {
@@ -340,7 +383,7 @@ public class PayServiceImpl implements IPayService {
             AlipayTradeCloseModel model = new AlipayTradeCloseModel();
             model.setOutTradeNo(orderNo);
             request.setBizModel(model);
-            AlipayTradeCloseResponse response = alipayClient.execute(request);
+            AlipayTradeCloseResponse response = client().execute(request);
             if (response.isSuccess()) {
                 log.info("支付宝交易已关闭 orderNo={}", orderNo);
             } else {

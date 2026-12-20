@@ -155,11 +155,16 @@ public class OrderServiceImpl implements IOrderService {
             discount = calcDiscount(coupon, total);
             usedUserCouponId = uc.getId();
             // 标记已用（写 t_user_coupon，与订单同事务，下单失败自动回滚）
-            userCouponMapper.update(null, new LambdaUpdateWrapper<UserCoupon>()
+            int couponRows = userCouponMapper.update(null, new LambdaUpdateWrapper<UserCoupon>()
                     .eq(UserCoupon::getId, uc.getId())
+                    .eq(UserCoupon::getUid, uid)
+                    .eq(UserCoupon::getUseStatus, 1)
                     .set(UserCoupon::getUseStatus, 2)
                     .set(UserCoupon::getOrderId, orderNo)
                     .set(UserCoupon::getUpdateTime, now));
+            if (couponRows == 0) {
+                throw new BusinessException("优惠券不可用（可能已被其他订单使用）");
+            }
         }
         BigDecimal payable = total.subtract(discount).max(new BigDecimal("0.01"));
 
@@ -228,6 +233,12 @@ public class OrderServiceImpl implements IOrderService {
 
     @Override
     public IPage<OrderListVo> pageList(Long uid, int page, int size, Integer payStatus) {
+        if (page < 1) {
+            page = 1;
+        }
+        if (size < 1 || size > 100) {
+            size = 10;
+        }
         LambdaQueryWrapper<Order> qw = new LambdaQueryWrapper<Order>()
                 .eq(Order::getUid, uid);
         if (payStatus != null) {
